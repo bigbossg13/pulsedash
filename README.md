@@ -27,6 +27,7 @@ Each one is a widget you can move, add or remove:
 | Alliances | Playoff alliances after selection |
 | Pre-match checklist | Your own list, reset for every match |
 | Welcome | A message and logo for visitors to your pit |
+| Our robot | Your robot CAD in 3D (GLB/glTF, STL, OBJ or 3MF), slowly turning; drag or use the arrow keys to look around. Upload it (kept on the device) or link to it (works on every screen). |
 | Announcements | Event announcements and parts requests from FTC Nexus |
 
 The header always shows the next match on the field, how far the event is
