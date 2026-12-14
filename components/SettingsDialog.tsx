@@ -496,6 +496,9 @@ function DataTab({ prefs, set, ftcEvents }: TabProps) {
       <h3>Data &amp; screen</h3>
       <NumberField label="Refresh every" suffix="seconds" value={prefs.refresh} min={15} max={300} step={5} onChange={v => set('refresh', v)}
         hint="FTCScout updates about once a minute. With the FTC Events API connected, new results show within seconds." />
+      <Radio legend="Team rating" name="rating" value={prefs.rating} onChange={v => set('rating', v)}
+        options={[{ value: 'epa', label: 'EPA' }, { value: 'opr', label: 'OPR' }]}
+        hint="EPA (expected points added) comes from the FTCScout mirror at ftcscout.mmathijs.nl. It updates after every match, so it means something from a team's first match, and it powers the match predictions. OPR comes from FTCScout. If EPA isn't available for an event, OPR is used." />
       <Radio legend="OPR to show and predict with" name="opr" value={prefs.opr} onChange={v => set('opr', v)}
         options={[{ value: 'np', label: 'No-penalty OPR' }, { value: 'total', label: 'Total OPR' }]}
         hint="No-penalty OPR leaves out points from the other alliance’s fouls, so it predicts better." />

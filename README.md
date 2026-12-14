@@ -38,6 +38,7 @@ running behind, and the time at the event.
 | --- | --- |
 | [FTCScout API](https://ftcscout.org/api) | Schedule, results, rankings, event and season OPR, team names. Called directly from the browser. |
 | [FTC Events API](https://ftc-events.firstinspires.org/services/API) (official) | Schedule, results, official rankings and alliance selections, within seconds of being posted. Needs a key, so it goes through the small proxy in [`proxy/`](proxy/README.md). Optional. |
+| [FTCScout mirror](https://ftcscout.mmathijs.nl/api) (ftcscout.mmathijs.nl) | EPA (expected points added) for every team, at the event and for the season with world rank, and EPA match predictions (expected scores and win chance). No key needed. Polled once a minute, as the mirror asks. Settings → Data → Team rating switches between EPA (default) and OPR. |
 | [FTC Nexus API](https://ftc.nexus/en/api) | At events that run queuing on Nexus: live queue calls ("Now queuing", "On deck", "On field"), the queue crew's time estimates, announcements and parts requests. Optional: add your own key under Settings → Data (it stays on that device), or put one on the proxy for everyone. |
 
 When both are available the official schedule and rankings win if they're at

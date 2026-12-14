@@ -114,7 +114,7 @@ function Display({ season, code, team, demo }: { season: number; code: string; t
     try { localStorage.setItem(`pulsedash:theme:${team ?? 'event'}`, JSON.stringify(vars)) } catch { /* ignore */ }
   }, [prefs.teamTheme, prefs.theme, prefs.accent, prefs.accent2, systemDark, team])
 
-  const { snapshot, nexusStatus, refreshNow, restoredAt, hasData } = usePitData({
+  const { snapshot, nexusStatus, epaStatus, refreshNow, restoredAt, hasData } = usePitData({
     season, code, refresh: prefs.refresh, proxy: prefs.proxy, nexusKey: prefs.nexusKey, nexusEvent: prefs.nexusEvent, demo,
   })
   const now = useNow(1000)
@@ -228,6 +228,7 @@ function Display({ season, code, team, demo }: { season: number; code: string; t
           <SourceLabel name="FTCScout" status={snapshot.sources.ftcscout} now={now} />
           <SourceLabel name="FTC Events" status={snapshot.sources.ftcEvents} now={now} />
           <SourceLabel name="Nexus" status={nexusStatus} now={now} />
+          <SourceLabel name="EPA" status={epaStatus} now={now} />
           {snapshot.provenance.matches ? <span>Schedule from {snapshot.provenance.matches === 'ftcEvents' ? 'FTC Events' : 'FTCScout'}</span> : null}
         </div>
         <span>{code} · {seasonLabel(season)} season</span>

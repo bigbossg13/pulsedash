@@ -2,6 +2,7 @@
 // without a live competition (and for off-season testing). Team numbers are
 // in the 90000s, which FIRST hasn't issued.
 import type { NexusEvent } from './nexus'
+import { matchKey, type EpaData } from './epa'
 import type { AllianceScore, AllianceSelection, EventInfo, Match, MatchTeam, Ranking, SeasonStats, SourceData, TeamInfo, TeamStats } from './types'
 
 export const DEMO_CODE = 'DEMO'
@@ -48,7 +49,7 @@ const SCHEDULE = schedule()
  * shortly before `start` (the moment the demo was opened). The field runs a
  * few minutes behind so the delay estimate has something to show.
  */
-export function demoData(start: number, now: number): { scout: SourceData; official: SourceData; seasonStats: Record<number, SeasonStats>; nexus: NexusEvent } {
+export function demoData(start: number, now: number): { scout: SourceData; official: SourceData; seasonStats: Record<number, SeasonStats>; nexus: NexusEvent; epa: EpaData } {
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
   const first = Math.floor((start - 32 * MINUTE) / MINUTE) * MINUTE
   const day = new Date(start).toISOString().slice(0, 10)
@@ -212,10 +213,34 @@ export function demoData(start: number, now: number): { scout: SourceData; offic
     ],
     partsRequests: [{ id: 'p1', text: 'Looking for a spare 5203 motor encoder cable', team: 90014, posted: start - 10 * MINUTE }],
   }
+  // EPA: like OPR but rated after every match, so close to each team's strength.
+  const epa: EpaData = { teams: {}, predictions: {} }
+  const epaRank = [...TEAMS].sort((a, b) => strengthOf.get(b)! - strengthOf.get(a)!)
+  for (const n of TEAMS) {
+    const v = strengthOf.get(n)!
+    epa.teams[n] = {
+      event: tally.has(n) ? Math.round(v * 1.02 * 10) / 10 : null,
+      eventNp: tally.has(n) ? Math.round(v * 0.97 * 10) / 10 : null,
+      auto: Math.round(v * 0.3 * 10) / 10,
+      teleop: Math.round(v * 0.7 * 10) / 10,
+      season: v,
+      worldRank: 25 + epaRank.indexOf(n) * 170,
+      matchesPlayed: 12,
+    }
+  }
+  for (const m of matches) {
+    const side = (a: 'red' | 'blue') => m.teams.filter(t => t.alliance === a).reduce((sum, t) => sum + strengthOf.get(t.team)!, 0)
+    const red = side('red')
+    const blue = side('blue')
+    const redWin = 1 / (1 + Math.exp(-(red - blue) / 18))
+    epa.predictions[matchKey(m.level, m.series, m.number)] = { red, blue, redWin }
+  }
+
   return {
     scout: { event, teams, stats, matches, rankings },
     official: { event, matches, rankings, alliances },
     seasonStats,
     nexus,
+    epa,
   }
 }
