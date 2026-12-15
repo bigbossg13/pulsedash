@@ -68,7 +68,7 @@ test('reports upstream problems without leaking details', async () => {
   const noKey = await createHandler({})(req('/v2.0/2026/events'))
   assert.equal(noKey.status, 500)
   const health = await createHandler({})(req('/health'))
-  assert.deepEqual(await health.json(), { ok: true, service: 'pulsedash-ftc-events-proxy', configured: false, nexus: false })
+  assert.deepEqual(await health.json(), { ok: true, service: 'pulsedash-ftc-events-proxy', configured: false, nexus: false, remote: false })
 })
 
 test('forwards allow-listed Nexus paths with the Nexus key', async () => {

@@ -7,3 +7,12 @@ compatibility_date = "2024-09-23"
 [vars]
 # Sites allowed to call the proxy (comma separated). Use "*" to allow any site.
 ALLOWED_ORIGINS = "https://bigbossg13.github.io,http://localhost:3000"
+
+# Phone remote: one Durable Object per pairing code (kept in memory only).
+[[durable_objects.bindings]]
+name = "REMOTE"
+class_name = "RemoteRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RemoteRoom"]

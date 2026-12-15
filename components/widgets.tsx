@@ -12,6 +12,9 @@ import { epaPredictionFor } from '@/lib/epa'
 import { BellIcon, ClockIcon, FieldIcon, PauseIcon, PlayIcon } from './icons'
 import dynamic from 'next/dynamic'
 import { CAD_CHANGED, cadFormatOf, loadCad, type StoredCad } from '@/lib/cad'
+import { streamView } from '@/lib/stream'
+import { buildBracket, type BracketSide } from '@/lib/bracket'
+import { qrPath } from '@/lib/qr'
 import { BRAND_ORANGE } from '@/lib/settings'
 import { DEMO_TEAM } from '@/lib/demo'
 import type { CadSource } from './RobotViewer'
@@ -42,6 +45,9 @@ export const WIDGETS: Record<WidgetId, WidgetMeta> = {
   checklist: { id: 'checklist', title: 'Pre-match checklist', description: 'Your own checklist. It resets for every match.', needsTeam: false, grow: 1, scrolls: true },
   announcements: { id: 'announcements', title: 'Announcements', description: 'Event announcements and parts requests from FTC Nexus.', needsTeam: false, grow: 1, scrolls: true },
   robot: { id: 'robot', title: 'Our robot', description: 'Your robot CAD in 3D, slowly turning. Drag to look around.', needsTeam: false, grow: 1.5 },
+  livestream: { id: 'livestream', title: 'Livestream', description: 'The event’s YouTube or Twitch stream, muted.', needsTeam: false, grow: 1.4 },
+  bracket: { id: 'bracket', title: 'Playoffs', description: 'Playoff matches with alliance seeds, results and who’s still in.', needsTeam: false, grow: 1.4, scrolls: true },
+  qr: { id: 'qr', title: 'Scan me', description: 'QR codes for your website, socials or donations.', needsTeam: false, grow: 1 },
   message: { id: 'message', title: 'Welcome', description: 'Your team message and logo for visitors.', needsTeam: false, grow: 1 },
 }
 
@@ -89,6 +95,9 @@ function WidgetContent({ id, ctx }: { id: WidgetId; ctx: DisplayCtx }) {
     case 'checklist': return <Checklist ctx={ctx} />
     case 'message': return <Message ctx={ctx} />
     case 'robot': return <Robot ctx={ctx} />
+    case 'livestream': return <Livestream ctx={ctx} />
+    case 'bracket': return <Bracket ctx={ctx} />
+    case 'qr': return <QrCodes ctx={ctx} />
     case 'announcements': return <Announcements ctx={ctx} />
   }
 }
@@ -753,5 +762,121 @@ function Robot({ ctx }: { ctx: DisplayCtx }) {
         ) : null}
       </div>
     </div>
+  )
+}
+
+// ── Livestream ───────────────────────────────────────────────────────────────
+
+function Livestream({ ctx }: { ctx: DisplayCtx }) {
+  const url = ctx.prefs.streamUrl || ctx.snapshot.event?.liveStreamUrl || null
+  const view = streamView(url, typeof window === 'undefined' ? '' : window.location.hostname)
+  if (!view) {
+    return (
+      <Empty title="No livestream for this event">
+        <span>When the event posts one it appears here. You can also paste a stream link in Settings → Team.</span>
+      </Empty>
+    )
+  }
+  if (view.kind === 'link') {
+    return (
+      <Empty title="This stream can’t be shown here">
+        <a className="btn outline" href={view.href} target="_blank" rel="noreferrer">Open the livestream</a>
+      </Empty>
+    )
+  }
+  return (
+    <div className="stream">
+      <iframe
+        src={view.src}
+        title={`${ctx.snapshot.event?.name ?? 'Event'} livestream (${view.provider}, muted)`}
+        allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+        allowFullScreen
+        referrerPolicy="strict-origin-when-cross-origin"
+      />
+    </div>
+  )
+}
+
+// ── Playoff bracket ──────────────────────────────────────────────────────────
+
+function Bracket({ ctx }: { ctx: DisplayCtx }) {
+  const { series, standings } = buildBracket(ctx.snapshot.matches, ctx.snapshot.alliances)
+  if (!series.length) {
+    return <Empty title="Playoffs haven’t started"><span>Playoff matches show here once alliances are set and the bracket is scheduled.</span></Empty>
+  }
+  const mine = (side: BracketSide) => ctx.team != null && side.teams.includes(ctx.team)
+  const seed = (side: BracketSide) => (side.seed != null ? `A${side.seed}` : '–')
+  const score = (s: (typeof series)[number], color: 'red' | 'blue') => {
+    if (s.kind !== 'match') return `${color === 'red' ? s.redWins : s.blueWins}`
+    const g = [...s.games].reverse().find(x => x.played)
+    const v = g?.[color]?.total
+    return v == null ? '' : String(v)
+  }
+  return (
+    <div className="bracket">
+      <ul className="bracket-standings" aria-label="Alliances">
+        {standings.map((a, i) => (
+          <li key={i} className={`${a.status} ${ctx.team != null && a.teams.includes(ctx.team) ? 'me' : ''}`}>
+            <span className="seed">{a.seed != null ? `A${a.seed}` : '–'}</span>
+            <span className="st">{a.status === 'champion' ? 'Champion' : a.status === 'out' ? 'Out' : 'In'}</span>
+            <span className="num">{a.wins}-{a.losses}</span>
+          </li>
+        ))}
+      </ul>
+      <ol className="bracket-series">
+        {series.map(s => (
+          <li key={s.key} className="series">
+            <div className="series-head">
+              <strong>{s.title}</strong>
+              <span className="muted">
+                {s.winner ? `${s.winner === 'red' ? seed(s.red) : seed(s.blue)} won` : s.games.some(g => g.played) ? 'In progress' : formatClock(s.scheduled, ctx.timeZone, ctx.prefs.clock)}
+              </span>
+            </div>
+            {(['red', 'blue'] as const).map(color => {
+              const side = s[color]
+              const won = s.winner === color
+              return (
+                <div key={color} className={`series-side ${color} ${won ? 'won' : ''} ${mine(side) ? 'me' : ''}`}>
+                  <span className="seed">{seed(side)}</span>
+                  <TeamsInline ctx={ctx} teams={side.teams} />
+                  <span className="num score">{score(s, color)}</span>
+                  {won ? <span className="sr-only">(won)</span> : null}
+                </div>
+              )
+            })}
+          </li>
+        ))}
+      </ol>
+    </div>
+  )
+}
+
+// ── QR codes ─────────────────────────────────────────────────────────────────
+
+export function QrCode({ text, size = 160, label }: { text: string; size?: number; label: string }) {
+  const { size: n, path } = qrPath(text)
+  return (
+    <svg className="qr-svg" width={size} height={size} viewBox={`-2 -2 ${n + 4} ${n + 4}`} role="img" aria-label={label} shapeRendering="crispEdges">
+      <rect x={-2} y={-2} width={n + 4} height={n + 4} fill="#ffffff" />
+      <path d={path} fill="#000000" />
+    </svg>
+  )
+}
+
+function QrCodes({ ctx }: { ctx: DisplayCtx }) {
+  const items = ctx.prefs.qrCodes
+  if (!items.length) {
+    return <Empty title="Add a QR code"><span>Settings → Team lets you add up to three: your website, socials or a donation page.</span></Empty>
+  }
+  return (
+    <ul className="qr-list">
+      {items.map((q, i) => (
+        <li key={i}>
+          <QrCode text={q.url} label={`QR code: ${q.label || q.url}`} />
+          <strong>{q.label || 'Scan me'}</strong>
+          <span className="qr-url">{q.url.replace(/^https?:\/\//, '').replace(/\/$/, '')}</span>
+        </li>
+      ))}
+    </ul>
   )
 }

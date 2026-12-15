@@ -29,6 +29,9 @@ Each one is a widget you can move, add or remove:
 | Welcome | A message and logo for visitors to your pit |
 | Our robot | Your robot CAD in 3D (GLB/glTF, STL, OBJ or 3MF), slowly turning; drag or use the arrow keys to look around. Upload it (kept on the device) or link to it (works on every screen). |
 | Announcements | Event announcements and parts requests from FTC Nexus |
+| Livestream | The event's YouTube or Twitch stream, muted (or a link you set) |
+| Playoffs | The playoff bracket: every series with alliance seeds, scores and winners, and which alliances are still in |
+| Scan me | Up to three QR codes: your website, socials, sponsors or donations |
 
 The header always shows the next match on the field, how far the event is
 running behind, and the time at the event.
@@ -57,6 +60,8 @@ Everything is under ⚙ **Settings** on the display and is saved per team on the
 device:
 
 - Layout: presets (pit overview, match focus, scouting, visitors, whole event) or arrange up to three columns of widgets.
+- Pages: up to four pages that rotate on a timer (great for TVs). The display jumps to your Next match page and holds it while it's time to queue or you're on the field.
+- **Phone remote**: scan a QR code on the display to change pages, pause rotation, switch theme or text size, refresh, or put a short message on the screen ("Back in 5 minutes") from your phone. Needs the proxy.
 - Team color, logo, name, welcome message, pre-match checklist and teams to highlight.
 - Queue rules (minutes before the match and/or matches ahead), delay adjustment, refresh rate, OPR type.
 - **Share & backup**: a link that opens the same display and settings on another screen, or a settings file.

@@ -5,9 +5,12 @@ import Link from 'next/link'
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import {
   BRAND_ORANGE, LAYOUT_PRESETS, MAX_LOGO_BYTES, WIDGET_IDS, defaultPrefs, encodePrefs, isSafeLogo, isSafeProxy,
-  parseHex, sanitizeColumns, sanitizePrefs, type PitPrefs, type WidgetId,
+  MAX_PAGES, pagesOf, parseHex, sanitizeColumns, sanitizePrefs, type PitPrefs, type WidgetId,
 } from '@/lib/settings'
 import { DEFAULT_PROXY } from '@/lib/ftcevents'
+import { MAX_QR, isSafeQrUrl, type QrItem } from '@/lib/qr'
+import { REMOTE_CHANGED, formatRoom, loadRoom, newRoomCode, pairingUrl, relayBase, saveRoom } from '@/lib/remote'
+import { QrCode } from './widgets'
 import { CAD_ACCEPT, CAD_CHANGED, CAD_FORMATS, MAX_CAD_BYTES, cadFormatOf, deleteCad, isSafeCadUrl, loadCad, saveCad, type StoredCad } from '@/lib/cad'
 import type { SourceStatus } from '@/lib/types'
 import { WIDGETS } from './widgets'
@@ -20,6 +23,7 @@ const TABS = [
   { id: 'robot', label: 'Robot' },
   { id: 'timing', label: 'Match timing' },
   { id: 'data', label: 'Data & screen' },
+  { id: 'remote', label: 'Phone remote' },
   { id: 'share', label: 'Share & backup' },
 ] as const
 type TabId = (typeof TABS)[number]['id']
@@ -107,6 +111,7 @@ export default function SettingsDialog(props: SettingsProps) {
             {tab === 'robot' && <RobotTab {...props} set={set} />}
             {tab === 'timing' && <TimingTab {...props} set={set} />}
             {tab === 'data' && <DataTab {...props} set={set} />}
+            {tab === 'remote' && <RemoteTab {...props} set={set} />}
             {tab === 'share' && <ShareTab {...props} />}
           </div>
           <div className="settings-foot">
@@ -164,10 +169,28 @@ function Toggle({ label, checked, onChange, hint }: { label: string; checked: bo
 
 // ── Layout ───────────────────────────────────────────────────────────────────
 
-function LayoutTab({ prefs, onChange, team, set }: TabProps) {
+function LayoutTab({ prefs, onChange, team }: TabProps) {
   const [focusTarget, setFocusTarget] = useState<string | null>(null)
   const [status, setStatus] = useState('')
-  const cols = prefs.columns
+  const pages = pagesOf(prefs)
+  const [pageIdx, setPageIdx] = useState(0)
+  const page = Math.min(pageIdx, pages.length - 1)
+  const cols = pages[page]
+  /** Writes one page's columns back to page 1 or the extra pages. */
+  const writePage = (p: PitPrefs, index: number, columns: WidgetId[][]): PitPrefs =>
+    index === 0 ? { ...p, columns } : { ...p, morePages: p.morePages.map((c, i) => (i === index - 1 ? columns : c)) }
+  const addPage = () => {
+    if (pages.length >= MAX_PAGES) return
+    onChange(sanitizePrefs({ ...prefs, morePages: [...prefs.morePages, [['rankings'], ['upcoming']]] }, team))
+    setPageIdx(pages.length)
+    setStatus(`Page ${pages.length + 1} added. The display now rotates between pages.`)
+  }
+  const removePage = () => {
+    if (page === 0) return
+    onChange(sanitizePrefs({ ...prefs, morePages: prefs.morePages.filter((_, i) => i !== page - 1) }, team))
+    setPageIdx(page - 1)
+    setStatus(`Page ${page + 1} removed.`)
+  }
   const shown = new Set(cols.flat())
   const hidden = WIDGET_IDS.filter(id => !shown.has(id))
   const presetId = LAYOUT_PRESETS.find(p => JSON.stringify(p.columns) === JSON.stringify(cols))?.id
@@ -183,7 +206,7 @@ function LayoutTab({ prefs, onChange, team, set }: TabProps) {
   const apply = (next: WidgetId[][], msg: string, focus?: string) => {
     const clean = sanitizeColumns(next.filter(c => c.length))
     if (!clean) return
-    onChange(sanitizePrefs({ ...prefs, columns: clean }, team))
+    onChange(sanitizePrefs(writePage(prefs, page, clean), team))
     setStatus(msg)
     if (focus) setFocusTarget(focus)
   }
@@ -218,10 +241,35 @@ function LayoutTab({ prefs, onChange, team, set }: TabProps) {
     <>
       <h3>Layout</h3>
       <fieldset>
-        <legend>Start from a preset</legend>
+        <legend>Pages</legend>
+        <p className="hint">Add pages and the display rotates between them, so one TV can show more without small text.</p>
+        <div className="row" style={{ alignItems: 'center' }}>
+          <div className="seg" role="radiogroup" aria-label="Page to edit">
+            {pages.map((_, i) => (
+              <label key={i}>
+                <input type="radio" name="page-to-edit" checked={i === page} onChange={() => setPageIdx(i)} />
+                <span>Page {i + 1}</span>
+              </label>
+            ))}
+          </div>
+          {pages.length < MAX_PAGES ? <button type="button" className="btn outline small" onClick={addPage}>Add page</button> : null}
+          {page > 0 ? <button type="button" className="btn ghost small" onClick={removePage}>Remove page {page + 1}</button> : null}
+        </div>
+        {pages.length > 1 ? (
+          <div className="grid-2">
+            <NumberField label="Show each page for" suffix="seconds" value={prefs.rotateSeconds} min={5} max={600} step={5}
+              onChange={v => onChange(sanitizePrefs({ ...prefs, rotateSeconds: v }, team))} />
+            <Toggle label="Jump to my match when it’s time to queue" checked={prefs.queueJump}
+              onChange={v => onChange(sanitizePrefs({ ...prefs, queueJump: v }, team))}
+              hint="Shows the page with Next match and holds it until your match is over." />
+          </div>
+        ) : null}
+      </fieldset>
+      <fieldset>
+        <legend>{pages.length > 1 ? `Start page ${page + 1} from a preset` : 'Start from a preset'}</legend>
         <div className="preset-grid">
           {LAYOUT_PRESETS.map(p => (
-            <button key={p.id} type="button" className="preset" aria-pressed={presetId === p.id} onClick={() => set('columns', p.columns)}>
+            <button key={p.id} type="button" className="preset" aria-pressed={presetId === p.id} onClick={() => onChange(sanitizePrefs(writePage(prefs, page, p.columns), team))}>
               <strong>{p.name}</strong>
               <span>{p.description}</span>
             </button>
@@ -229,7 +277,7 @@ function LayoutTab({ prefs, onChange, team, set }: TabProps) {
         </div>
       </fieldset>
       <div>
-        <h3 style={{ fontSize: '1rem', marginBottom: '0.25rem' }}>Columns</h3>
+        <h3 style={{ fontSize: '1rem', marginBottom: '0.25rem' }}>{pages.length > 1 ? `Page ${page + 1} columns` : 'Columns'}</h3>
         <p className="hint" style={{ marginBottom: '0.75rem' }}>Up to three columns. Widgets stack top to bottom; use the arrows to move them.</p>
         <div className="col-editor">
           {[...cols, ...(cols.length < 3 ? [[] as WidgetId[]] : [])].map((col, ci) => (
@@ -418,7 +466,68 @@ function TeamTab({ prefs, set, team, onSwitchTeam, changeEventHref, demo }: TabP
           onBlur={() => set('watch', watch.split(/[^0-9]+/).filter(Boolean).map(Number))} aria-describedby={`${ids.watch}-h`} />
         <p className="hint" id={`${ids.watch}-h`}>Alliance partners, friends or teams you’re scouting. They’re marked with ★ and a tint.</p>
       </div>
+      <StreamField prefs={prefs} set={set} />
+      <QrFields prefs={prefs} set={set} />
     </>
+  )
+}
+
+function StreamField({ prefs, set }: { prefs: PitPrefs; set: TabProps['set'] }) {
+  const id = useId()
+  const [value, setValue] = useState(prefs.streamUrl)
+  const [error, setError] = useState('')
+  return (
+    <div className="field">
+      <label htmlFor={id}>Livestream link</label>
+      <input id={id} type="url" value={value} placeholder="Uses the event’s stream when empty" maxLength={300}
+        onChange={e => setValue(e.target.value)}
+        onBlur={() => {
+          const v = value.trim()
+          if (!v) { setError(''); set('streamUrl', '') }
+          else if (/^https:\/\//.test(v)) { setError(''); set('streamUrl', v) }
+          else setError('Use a link that starts with https://')
+        }}
+        aria-describedby={`${id}-h`} aria-invalid={error ? true : undefined} />
+      {error ? <p className="notice error" role="alert">{error}</p> : null}
+      <p className="hint" id={`${id}-h`}>For the Livestream widget. YouTube and Twitch links play in the display, muted.</p>
+    </div>
+  )
+}
+
+function QrFields({ prefs, set }: { prefs: PitPrefs; set: TabProps['set'] }) {
+  const baseId = useId()
+  const [rows, setRows] = useState<QrItem[]>(prefs.qrCodes.length ? prefs.qrCodes : [])
+  const [error, setError] = useState('')
+  const commit = (next: QrItem[]) => {
+    const bad = next.find(r => r.url.trim() && !isSafeQrUrl(r.url.trim()))
+    setError(bad ? `“${bad.url}” isn’t a web link. Start it with https://` : '')
+    set('qrCodes', next.filter(r => r.url.trim() && isSafeQrUrl(r.url.trim())).map(r => ({ label: r.label.trim(), url: r.url.trim() })))
+  }
+  const edit = (i: number, key: keyof QrItem, v: string) => setRows(rows.map((r, j) => (j === i ? { ...r, [key]: v } : r)))
+  return (
+    <fieldset>
+      <legend>QR codes</legend>
+      <p className="hint">For the Scan me widget: your website, socials, a sponsor page or a donation link. Up to {MAX_QR}.</p>
+      {rows.map((r, i) => (
+        <div className="row" key={i} role="group" aria-label={`QR code ${i + 1}`}>
+          <div className="field">
+            <label htmlFor={`${baseId}-l${i}`}>Label</label>
+            <input id={`${baseId}-l${i}`} type="text" maxLength={40} value={r.label} placeholder="Our website" onChange={e => edit(i, 'label', e.target.value)} onBlur={() => commit(rows)} />
+          </div>
+          <div className="field">
+            <label htmlFor={`${baseId}-u${i}`}>Link</label>
+            <input id={`${baseId}-u${i}`} type="url" maxLength={300} value={r.url} placeholder="https://…" onChange={e => edit(i, 'url', e.target.value)} onBlur={() => commit(rows)} />
+          </div>
+          <button type="button" className="btn ghost small" onClick={() => { const next = rows.filter((_, j) => j !== i); setRows(next); commit(next) }}>
+            Remove<span className="sr-only"> QR code {i + 1}</span>
+          </button>
+        </div>
+      ))}
+      {error ? <p className="notice error" role="alert">{error}</p> : null}
+      {rows.length < MAX_QR ? (
+        <button type="button" className="btn outline small" onClick={() => setRows([...rows, { label: '', url: '' }])}>Add a QR code</button>
+      ) : null}
+    </fieldset>
   )
 }
 
@@ -750,6 +859,59 @@ function RobotTab({ prefs, set, team }: TabProps) {
           onChange={e => setCaption(e.target.value)} onBlur={() => set('cadCaption', caption)} />
       </div>
       {msg ? <p className={msg.kind === 'error' ? 'notice error' : 'toast'} role={msg.kind === 'error' ? 'alert' : 'status'}>{msg.text}</p> : null}
+    </>
+  )
+}
+
+// ── Phone remote ─────────────────────────────────────────────────────────────
+
+function RemoteTab({ prefs }: TabProps) {
+  const [room, setRoom] = useState<string | null>(null)
+  const [origin, setOrigin] = useState('')
+  useEffect(() => {
+    const read = () => setRoom(loadRoom())
+    read()
+    setOrigin(window.location.origin)
+    window.addEventListener(REMOTE_CHANGED, read)
+    return () => window.removeEventListener(REMOTE_CHANGED, read)
+  }, [])
+  const base = relayBase(prefs.proxy)
+  const link = room ? pairingUrl(origin, room, prefs.proxy) : ''
+
+  return (
+    <>
+      <h3>Phone remote</h3>
+      <p>
+        Change pages, pause rotation, switch theme or text size, refresh, or put a short message on this screen
+        (“Back in 5 minutes”) from a phone, without touching the display.
+      </p>
+      {!base ? (
+        <p className="notice">
+          The phone remote goes through the FTC Events proxy, and this site doesn’t have one set up yet.
+          Add a proxy link under Data &amp; screen to turn it on.
+        </p>
+      ) : !room ? (
+        <button type="button" className="btn primary" onClick={() => saveRoom(newRoomCode())}>Turn on the phone remote</button>
+      ) : (
+        <>
+          <div className="remote-pair">
+            <QrCode text={link} size={180} label="QR code that opens the phone remote for this display" />
+            <div>
+              <p style={{ marginTop: 0 }}>Scan with a phone camera, or open this link:</p>
+              <p className="qr-url"><a href={link} target="_blank" rel="noreferrer">{link}</a></p>
+              <p>Pairing code: <strong className="num">{formatRoom(room)}</strong></p>
+            </div>
+          </div>
+          <p className="hint">
+            Anyone with the code can control this screen until you make a new one. The code stays on this device and
+            isn’t part of share links. Commands go through the proxy’s relay and are forgotten after a minute.
+          </p>
+          <div className="row">
+            <button type="button" className="btn outline" onClick={() => saveRoom(newRoomCode())}>New code (unpairs phones)</button>
+            <button type="button" className="btn ghost" onClick={() => saveRoom(null)}>Turn off</button>
+          </div>
+        </>
+      )}
     </>
   )
 }
