@@ -15,6 +15,13 @@ export default function SetupPage() {
     <div className="setup">
       <a className="skip-link" href="#setup">Skip to setup</a>
       <aside className="setup-brand" aria-label="About PulseDash">
+        <nav aria-label="Pulse apps">
+          <ul className="pulse-suite">
+            <li><a href="https://bigbossg13.github.io/pulsepoint/">Map</a></li>
+            <li><a href="https://bigbossg13.github.io/pulsedash/" aria-current="page">Pit display</a></li>
+            <li><a href="https://bigbossg13.github.io/PulsePit/">Resources</a></li>
+          </ul>
+        </nav>
         <div className="brand-row">
           <PulseLogo size={40} />
           <div>

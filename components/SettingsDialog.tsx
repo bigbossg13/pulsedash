@@ -226,6 +226,20 @@ function LayoutTab({ prefs, onChange, team }: TabProps) {
     }
     apply(next, `${WIDGETS[id].title} moved ${dir}.`, `w-${id}-${dir}`)
   }
+  // Drag and drop: drop `id` into column `ci` before position `wi` (a new column if ci is past the end).
+  const [dragging, setDragging] = useState<WidgetId | null>(null)
+  const [dropAt, setDropAt] = useState<{ ci: number; wi: number } | null>(null)
+  const moveTo = (id: WidgetId, ci: number, wi: number) => {
+    const next = cols.map(c => [...c])
+    const from = next.findIndex(c => c.includes(id))
+    const fi = next[from].indexOf(id)
+    if (ci >= next.length) next.push([])
+    next[from].splice(fi, 1)
+    const at = from === ci && fi < wi ? wi - 1 : wi
+    next[ci].splice(Math.min(at, next[ci].length), 0, id)
+    apply(next, `${WIDGETS[id].title} moved to column ${Math.min(ci + 1, next.filter(c => c.length).length)}.`)
+  }
+  const endDrag = () => { setDragging(null); setDropAt(null) }
   const remove = (id: WidgetId) => {
     if (cols.flat().length <= 1) return
     apply(cols.map(c => c.filter(w => w !== id)), `${WIDGETS[id].title} removed.`)
@@ -278,13 +292,21 @@ function LayoutTab({ prefs, onChange, team }: TabProps) {
       </fieldset>
       <div>
         <h3 style={{ fontSize: '1rem', marginBottom: '0.25rem' }}>{pages.length > 1 ? `Page ${page + 1} columns` : 'Columns'}</h3>
-        <p className="hint" style={{ marginBottom: '0.75rem' }}>Up to three columns. Widgets stack top to bottom; use the arrows to move them.</p>
+        <p className="hint" style={{ marginBottom: '0.75rem' }}>Up to three columns. Widgets stack top to bottom; drag them by the handle, or use the arrow buttons.</p>
         <div className="col-editor">
           {[...cols, ...(cols.length < 3 ? [[] as WidgetId[]] : [])].map((col, ci) => (
-            <div key={ci} className="col-box" role="group" aria-label={ci < cols.length ? `Column ${ci + 1}` : 'New column'}>
+            <div key={ci} className={`col-box ${dragging && dropAt?.ci === ci ? 'drop-target' : ''}`} role="group" aria-label={ci < cols.length ? `Column ${ci + 1}` : 'New column'}
+              onDragOver={e => { if (!dragging) return; e.preventDefault(); if (e.target === e.currentTarget || !(e.target as HTMLElement).closest('.col-item')) setDropAt({ ci, wi: col.length }) }}
+              onDrop={e => { e.preventDefault(); if (dragging && dropAt) moveTo(dragging, dropAt.ci, dropAt.wi); endDrag() }}>
               <h4>{ci < cols.length ? `Column ${ci + 1}` : 'New column'}</h4>
               {col.map((id, wi) => (
-                <div key={id} className="col-item">
+                <div key={id} className={`col-item ${dragging === id ? 'dragging' : ''} ${dragging && dragging !== id && dropAt?.ci === ci && dropAt.wi === wi ? 'drop-before' : ''}`}
+                  draggable onDragStart={e => { e.dataTransfer.setData('text/plain', id); e.dataTransfer.effectAllowed = 'move'; setDragging(id) }}
+                  onDragEnd={endDrag}
+                  onDragOver={e => { if (!dragging) return; e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); setDropAt({ ci, wi: e.clientY > r.top + r.height / 2 ? wi + 1 : wi }) }}>
+                  <span className="grip" aria-hidden title="Drag to move">
+                    <svg viewBox="0 0 10 16" width="10" height="16" fill="currentColor"><circle cx="2.5" cy="3" r="1.4" /><circle cx="7.5" cy="3" r="1.4" /><circle cx="2.5" cy="8" r="1.4" /><circle cx="7.5" cy="8" r="1.4" /><circle cx="2.5" cy="13" r="1.4" /><circle cx="7.5" cy="13" r="1.4" /></svg>
+                  </span>
                   <span>{WIDGETS[id].title}</span>
                   <button type="button" id={`w-${id}-up`} aria-label={`Move ${WIDGETS[id].title} up`} disabled={wi === 0} onClick={() => move(id, 'up')}><ArrowIcon dir="up" /></button>
                   <button type="button" id={`w-${id}-down`} aria-label={`Move ${WIDGETS[id].title} down`} disabled={wi === col.length - 1} onClick={() => move(id, 'down')}><ArrowIcon dir="down" /></button>

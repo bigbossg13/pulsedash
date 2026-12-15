@@ -267,7 +267,7 @@ export default function SetupClient() {
           <strong>{selectedEvent?.name ?? (selected || 'No event selected')}</strong>
           <span>{team != null ? `Team ${team}` : 'No team: whole-event view'} · {seasonLabel(season)}</span>
         </div>
-        <div className="row" style={{ alignItems: 'center' }}>
+        <div className="actions">
           <Link className="btn outline" href="/view/?demo=1">Try the demo</Link>
           {href ? (
             <Link className="btn primary" href={href}>Open display</Link>

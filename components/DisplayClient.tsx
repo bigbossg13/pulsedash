@@ -192,6 +192,11 @@ function Display({ season, code, team, demo }: { season: number; code: string; t
   const changeEventHref = `/?season=${season}${team != null && !demo ? `&team=${team}` : ''}`
 
   const stale = staleness(snapshot.sources, restoredAt, now)
+  const allSources = [snapshot.sources.ftcscout, snapshot.sources.ftcEvents, nexusStatus, epaStatus, ...(remote.status === 'off' ? [] : [{ state: remote.status }])]
+  const sourcesOk = allSources.every(x => x.state === 'off' || x.state === 'ok')
+  const newestUpdate = Math.max(0, ...[snapshot.sources.ftcscout, snapshot.sources.ftcEvents, nexusStatus, epaStatus].map(x => (x.state === 'ok' && x.at) || 0)) || null
+  const sourceSummary = [['FTCScout', snapshot.sources.ftcscout], ['FTC Events', snapshot.sources.ftcEvents], ['Nexus', nexusStatus], ['EPA', epaStatus]]
+    .map(([n, x]) => `${n}: ${(x as SourceStatus).state}`).join(' · ')
 
   return (
     <div className={`display ${cursorHidden ? 'cursor-hidden' : ''}`}>
@@ -262,14 +267,22 @@ function Display({ season, code, team, demo }: { season: number; code: string; t
       </main>
 
       <footer className="d-footer">
-        <div className="sources" aria-label="Data sources">
-          <SourceLabel name="FTCScout" status={snapshot.sources.ftcscout} now={now} />
-          <SourceLabel name="FTC Events" status={snapshot.sources.ftcEvents} now={now} />
-          <SourceLabel name="Nexus" status={nexusStatus} now={now} />
-          <SourceLabel name="EPA" status={epaStatus} now={now} />
-          {remote.status !== 'off' ? <span className={`src ${remote.status}`}>Phone remote: {remote.status === 'ok' ? 'on' : 'can’t reach the relay'}</span> : null}
-          {snapshot.provenance.matches ? <span>Schedule from {snapshot.provenance.matches === 'ftcEvents' ? 'FTC Events' : 'FTCScout'}</span> : null}
-        </div>
+        {/* All sources fine: one quiet line. Any problem: every source, so it can be fixed. */}
+        {sourcesOk ? (
+          <div className="sources" aria-label="Data sources" title={sourceSummary}>
+            <span className="src ok">Live data · updated {formatDuration(now - (newestUpdate ?? now))} ago</span>
+            {remote.status === 'ok' ? <span className="src ok">Phone remote on</span> : null}
+          </div>
+        ) : (
+          <div className="sources" aria-label="Data sources">
+            <SourceLabel name="FTCScout" status={snapshot.sources.ftcscout} now={now} />
+            <SourceLabel name="FTC Events" status={snapshot.sources.ftcEvents} now={now} />
+            <SourceLabel name="Nexus" status={nexusStatus} now={now} />
+            <SourceLabel name="EPA" status={epaStatus} now={now} />
+            {remote.status !== 'off' ? <span className={`src ${remote.status}`}>Phone remote: {remote.status === 'ok' ? 'on' : 'can’t reach the relay'}</span> : null}
+            {snapshot.provenance.matches ? <span>Schedule from {snapshot.provenance.matches === 'ftcEvents' ? 'FTC Events' : 'FTCScout'}</span> : null}
+          </div>
+        )}
         {pager.pages.length > 1 ? (
           <div className="pager" role="group" aria-label="Pages">
             <button type="button" className="btn ghost small" onClick={pager.prev} aria-label="Previous page">‹</button>
@@ -282,7 +295,10 @@ function Display({ season, code, team, demo }: { season: number; code: string; t
             )}
           </div>
         ) : null}
-        <span>{code} · {seasonLabel(season)} season</span>
+        <span className="where">
+          <span>{code} · {seasonLabel(season)} season</span>
+          {!demo ? <a href={`https://bigbossg13.github.io/pulsepoint/#season=${season}&event=${encodeURIComponent(code)}`} target="_blank" rel="noopener">On the map ↗</a> : null}
+        </span>
       </footer>
 
       <div className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</div>
