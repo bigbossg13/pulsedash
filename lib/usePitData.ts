@@ -10,6 +10,7 @@ import { DEFAULT_PROXY, fetchOfficialData, isUsableProxy } from './ftcevents'
 import { mergeSnapshot } from './merge'
 import { demoData } from './demo'
 import { defaultNexusKey, fetchNexus, nexusBase, type NexusEvent } from './nexus'
+import { fetchEpa, type EpaData } from './epa'
 
 export interface PitDataOptions {
   season: number
@@ -64,6 +65,8 @@ export function usePitData({ season, code, refresh, proxy, nexusKey, nexusEvent,
   const nexusEnabled = !demo && !!nexusBase(nexusKey, isUsableProxy(proxyUrl) ? proxyUrl : '')
 
   const [nexus, setNexus] = useState<NexusEvent | null>(null)
+  const [epa, setEpa] = useState<EpaData | null>(null)
+  const [epaStatus, setEpaStatus] = useState<SourceStatus>(idle(demo ? 'ok' : 'loading'))
   const [nexusStatus, setNexusStatus] = useState<SourceStatus>(idle(nexusEnabled ? 'loading' : 'off'))
 
   const [scout, setScout] = useState<SourceData | null>(null)
@@ -100,6 +103,8 @@ export function usePitData({ season, code, refresh, proxy, nexusKey, nexusEvent,
     setSources({ ftcscout: idle(demo ? 'ok' : 'loading'), ftcEvents: idle(officialEnabled ? 'loading' : 'off') })
     setNexus(null)
     setNexusStatus(idle(nexusEnabled ? 'loading' : 'off'))
+    setEpa(null)
+    setEpaStatus(idle(demo ? 'ok' : 'loading'))
 
     if (demo) {
       const start = Date.now()
@@ -109,6 +114,8 @@ export function usePitData({ season, code, refresh, proxy, nexusKey, nexusEvent,
         setOfficial(d.official)
         setSeasonStats(d.seasonStats)
         setNexus(d.nexus)
+        setEpa(d.epa)
+        setEpaStatus({ state: 'ok', at: Date.now() })
         setNexusStatus({ state: 'ok', at: Date.now() })
         setSources({ ftcscout: { state: 'ok', at: Date.now() }, ftcEvents: { state: 'ok', at: Date.now() } })
         later(tick, 5_000)
@@ -140,9 +147,10 @@ export function usePitData({ season, code, refresh, proxy, nexusKey, nexusEvent,
     let lastEventInfo = 0
     let lastSeasonStats = 0
     let timeZone: string | null = cached?.scout?.event?.timezone ?? null
-    const running = { scout: false, official: false, nexus: false }
-    const pending: Record<'scout' | 'official' | 'nexus', ReturnType<typeof setTimeout> | null> = { scout: null, official: null, nexus: null }
-    const schedule = (which: 'scout' | 'official' | 'nexus', fn: () => void, ms: number) => {
+    const running = { scout: false, official: false, nexus: false, epa: false }
+    type Loop = keyof typeof running
+    const pending: Record<Loop, ReturnType<typeof setTimeout> | null> = { scout: null, official: null, nexus: null, epa: null }
+    const schedule = (which: Loop, fn: () => void, ms: number) => {
       if (pending[which]) {
         clearTimeout(pending[which]!)
         timers.delete(pending[which]!)
@@ -254,8 +262,32 @@ export function usePitData({ season, code, refresh, proxy, nexusKey, nexusEvent,
       }
     }
 
+    // EPA: ratings and predictions from the FTCScout mirror. It updates at most
+    // once a minute and asks clients to go easy, so it's polled once a minute.
+    let epaFailures = 0
+    const pollEpa = async () => {
+      if (running.epa) return
+      running.epa = true
+      try {
+        const data = await fetchEpa(season, code, controller.signal)
+        if (stopped) return
+        epaFailures = 0
+        setEpa(data)
+        setEpaStatus(data ? { state: 'ok', at: Date.now() } : { state: 'off', at: null, message: `No EPA for ${code}` })
+        schedule('epa', pollEpa, data ? Math.max(refresh, 60) * 1000 : 10 * 60_000)
+      } catch (err) {
+        if (stopped) return
+        epaFailures++
+        setEpaStatus(s => ({ ...s, state: 'error', message: (err as Error).message }))
+        schedule('epa', pollEpa, backoff(epaFailures))
+      } finally {
+        running.epa = false
+      }
+    }
+
     wake.current = () => {
       void pollScout()
+      void pollEpa()
       if (officialEnabled) void pollOfficial()
       if (nexusTarget) void pollNexus()
     }
@@ -282,11 +314,11 @@ export function usePitData({ season, code, refresh, proxy, nexusKey, nexusEvent,
   }, [season, code, refresh, proxyUrl, officialEnabled, nexusKey, nexusKeyToUse, nexusEnabled, demo, setStatus])
 
   const snapshot: EventSnapshot = useMemo(
-    () => ({ ...mergeSnapshot(scout, official, seasonStats, sources), nexus }),
-    [scout, official, seasonStats, sources, nexus],
+    () => ({ ...mergeSnapshot(scout, official, seasonStats, sources), nexus, epa }),
+    [scout, official, seasonStats, sources, nexus, epa],
   )
 
   const refreshNow = useCallback(() => wake.current(), [])
 
-  return { snapshot, nexusStatus, refreshNow, restoredAt, hasData: !!(scout || official) }
+  return { snapshot, nexusStatus, epaStatus, refreshNow, restoredAt, hasData: !!(scout || official) }
 }

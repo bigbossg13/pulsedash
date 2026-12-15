@@ -56,6 +56,8 @@ export interface PitPrefs {
   /** Nexus event key when it isn't season + event code. */
   nexusEvent: string
   opr: 'np' | 'total'
+  /** Rating shown for teams and used for predictions: EPA when available, or OPR. */
+  rating: 'epa' | 'opr'
   autoScroll: boolean
   keepAwake: boolean
   hideCursor: boolean
@@ -127,6 +129,7 @@ export const DEFAULT_PREFS: PitPrefs = {
   nexusKey: '',
   nexusEvent: '',
   opr: 'np',
+  rating: 'epa',
   autoScroll: true,
   keepAwake: true,
   hideCursor: true,
@@ -216,6 +219,7 @@ export function sanitizePrefs(input: unknown, team: number | null = null): PitPr
     nexusKey: typeof p.nexusKey === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(p.nexusKey.trim()) ? p.nexusKey.trim() : '',
     nexusEvent: typeof p.nexusEvent === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(p.nexusEvent.trim()) ? p.nexusEvent.trim().toLowerCase() : '',
     opr: oneOf(p.opr, ['np', 'total'], d.opr),
+    rating: oneOf(p.rating, ['epa', 'opr'], d.rating),
     autoScroll: bool(p.autoScroll, d.autoScroll),
     keepAwake: bool(p.keepAwake, d.keepAwake),
     hideCursor: bool(p.hideCursor, d.hideCursor),

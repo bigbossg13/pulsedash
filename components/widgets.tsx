@@ -7,7 +7,8 @@ import type { Match } from '@/lib/types'
 import type { WidgetId } from '@/lib/settings'
 import { formatClock, formatDuration, formatRelative } from '@/lib/time'
 import { allianceOf, ordinal, predict, record, resultFor, sides } from '@/lib/derive'
-import { AllianceTag, Empty, NeedsTeam, ResultBadge, TeamChip, TeamsInline, fmt, oprOf, teamName, type DisplayCtx } from './ui'
+import { AllianceTag, Empty, NeedsTeam, ResultBadge, TeamChip, TeamsInline, fmt, oprOf, ratingLabel, ratingOf, teamName, usesEpa, type DisplayCtx } from './ui'
+import { epaPredictionFor } from '@/lib/epa'
 import { BellIcon, ClockIcon, FieldIcon, PauseIcon, PlayIcon } from './icons'
 import dynamic from 'next/dynamic'
 import { CAD_CHANGED, cadFormatOf, loadCad, type StoredCad } from '@/lib/cad'
@@ -300,6 +301,16 @@ function TeamStatus({ ctx }: { ctx: DisplayCtx }) {
           <span className="v">{fmt(opr)}</span>
           <span className="r">{oprRank ? `${ordinal(oprRank)} at event` : 'After first match'}{ctx.prefs.opr === 'np' ? ' · no penalties' : ''}</span>
         </div>
+        {ctx.snapshot.epa?.teams[team] ? (
+          <div className="stat">
+            <span className="l">EPA</span>
+            <span className="v">{fmt(ctx.snapshot.epa.teams[team].event ?? ctx.snapshot.epa.teams[team].season)}</span>
+            <span className="r">
+              {ctx.snapshot.epa.teams[team].event != null ? 'At this event' : 'Season'}
+              {ctx.snapshot.epa.teams[team].worldRank ? ` · season #${ctx.snapshot.epa.teams[team].worldRank} in the world` : ''}
+            </span>
+          </div>
+        ) : null}
         <div className="stat">
           <span className="l">Season OPR</span>
           <span className="v">{fmt(season?.total.value)}</span>
@@ -323,7 +334,10 @@ function previewMatch(ctx: DisplayCtx): Match | null {
 function MatchPreview({ ctx }: { ctx: DisplayCtx }) {
   const m = previewMatch(ctx)
   if (!m) return <Empty title="Nothing to preview"><span>{ctx.team != null ? 'Your next match will show here.' : 'The next match on the field will show here.'}</span></Empty>
-  const p = predict(m, ctx.snapshot.stats, ctx.snapshot.seasonStats, ctx.prefs.opr)
+  const epaP = usesEpa(ctx) ? epaPredictionFor(ctx.snapshot.epa, m) : null
+  const p = epaP ? { red: epaP.red, blue: epaP.blue, redWin: epaP.redWin, missing: [] as number[] } : predict(m, ctx.snapshot.stats, ctx.snapshot.seasonStats, ctx.prefs.opr)
+  const label = epaP ? 'EPA' : 'OPR'
+  const epaTeam = (n: number) => ctx.snapshot.epa?.teams[n]
   const redPct = p.redWin != null ? Math.round(p.redWin * 100) : null
   const rows = (alliance: 'red' | 'blue') => m.teams.filter(t => t.alliance === alliance && t.onField)
   const s = (n: number) => ctx.snapshot.stats[n]
@@ -355,11 +369,11 @@ function MatchPreview({ ctx }: { ctx: DisplayCtx }) {
         </>
       ) : null}
       <table className="table breakdown">
-        <caption className="sr-only">OPR of each team in {m.longLabel}</caption>
+        <caption className="sr-only">{label} of each team in {m.longLabel}</caption>
         <thead>
           <tr>
             <th scope="col">Team</th>
-            <th scope="col" className="r">OPR</th>
+            <th scope="col" className="r">{label}</th>
             <th scope="col" className="r opt">Auto</th>
             <th scope="col" className="r opt">Teleop</th>
           </tr>
@@ -372,15 +386,17 @@ function MatchPreview({ ctx }: { ctx: DisplayCtx }) {
                 <span className="tn">{t.team}</span> <span className="tname">{teamName(ctx, t.team) ?? ''}</span>
                 <span className="sr-only">, {a} alliance</span>
               </td>
-              <td className="r">{fmt(oprOf(ctx, t.team))}</td>
-              <td className="r opt">{fmt(s(t.team)?.autoOpr)}</td>
-              <td className="r opt">{fmt(s(t.team)?.teleopOpr)}</td>
+              <td className="r">{fmt(epaP ? ratingOf(ctx, t.team) : oprOf(ctx, t.team))}</td>
+              <td className="r opt">{fmt(epaP ? epaTeam(t.team)?.auto : s(t.team)?.autoOpr)}</td>
+              <td className="r opt">{fmt(epaP ? epaTeam(t.team)?.teleop : s(t.team)?.teleopOpr)}</td>
             </tr>
           )))}
         </tbody>
       </table>
       <p className="hint preview-note" style={{ marginTop: '0.5rem' }}>
-        Estimate from {ctx.prefs.opr === 'np' ? 'no-penalty ' : ''}OPR{p.missing.length ? `; no data yet for ${p.missing.join(', ')}` : ''}.
+        {epaP
+          ? 'EPA prediction from FTCScout (ftcscout.mmathijs.nl), without penalty points.'
+          : `Estimate from ${ctx.prefs.opr === 'np' ? 'no-penalty ' : ''}OPR${p.missing.length ? `; no data yet for ${p.missing.join(', ')}` : ''}.`}
       </p>
     </div>
   )
@@ -495,7 +511,7 @@ function Rankings({ ctx }: { ctx: DisplayCtx }) {
           <th scope="col">Team</th>
           <th scope="col" className="r">RS</th>
           <th scope="col" className="r">W-L-T</th>
-          <th scope="col" className="r">OPR</th>
+          <th scope="col" className="r">{ratingLabel(ctx)}</th>
         </tr>
       </thead>
       <tbody>
@@ -512,7 +528,7 @@ function Rankings({ ctx }: { ctx: DisplayCtx }) {
               </td>
               <td className="r">{fmt(r.rankingScore, 2)}</td>
               <td className="r">{r.wins ?? '–'}-{r.losses ?? '–'}-{r.ties ?? '–'}</td>
-              <td className="r">{fmt(oprOf(ctx, r.team))}</td>
+              <td className="r">{fmt(ratingOf(ctx, r.team))}</td>
             </tr>
           )
         })}
