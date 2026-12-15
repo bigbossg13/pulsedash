@@ -75,7 +75,8 @@ export function Widget({ id, ctx }: { id: WidgetId; ctx: DisplayCtx }) {
           </button>
         ) : null}
       </div>
-      <AutoScroll enabled={autoScroll && ctx.prefs.autoScroll && !paused} reduced={ctx.reducedMotion} focusable={!!meta.scrolls} labelledBy={headingId}>
+      <AutoScroll enabled={autoScroll && ctx.prefs.autoScroll && !paused} reduced={ctx.reducedMotion} focusable={!!meta.scrolls} labelledBy={headingId}
+        anchor={id === 'our-schedule' ? ctx.queue?.match?.key ?? null : null}>
         {meta.needsTeam && ctx.team == null ? <NeedsTeam /> : <WidgetContent id={id} ctx={ctx} />}
       </AutoScroll>
     </section>
@@ -107,16 +108,63 @@ function WidgetContent({ id, ctx }: { id: WidgetId; ctx: DisplayCtx }) {
  * Stops while the pointer or keyboard focus is inside. With reduced motion it
  * pages instead of gliding.
  */
-function AutoScroll({ enabled, reduced, focusable, labelledBy, children }: {
+function AutoScroll({ enabled, reduced, focusable, labelledBy, anchor = null, children }: {
   enabled: boolean
   reduced: boolean
   /** Long lists can be scrolled with the keyboard. */
   focusable: boolean
   labelledBy: string
+  /** Key of the row to keep in view (the next match); the row before it stays above for context. */
+  anchor?: string | null
   children: ReactNode
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const hold = useRef(false)
+  const [below, setBelow] = useState(0)
+
+  // Counts the rows hidden under the bottom edge, so a cut-off list says so.
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    let frame = 0
+    const count = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        const edge = el.getBoundingClientRect().bottom - 4
+        const rows = el.querySelectorAll(':scope tbody > tr, :scope > ul > li, :scope > ol > li, :scope > div > ul > li')
+        let n = 0
+        rows.forEach(r => { if (r.getBoundingClientRect().bottom > edge) n++ })
+        setBelow(el.scrollHeight - el.clientHeight > 2 ? n : 0)
+      })
+    }
+    count()
+    const ro = new ResizeObserver(count)
+    ro.observe(el)
+    const mo = new MutationObserver(count)
+    mo.observe(el, { childList: true, subtree: true })
+    el.addEventListener('scroll', count, { passive: true })
+    return () => {
+      cancelAnimationFrame(frame)
+      ro.disconnect()
+      mo.disconnect()
+      el.removeEventListener('scroll', count)
+    }
+  }, [])
+
+  // Keeps the anchor row (the next match) near the top, with the last played match above it.
+  useEffect(() => {
+    const el = ref.current
+    if (!el || !anchor || hold.current) return
+    const row = el.querySelector<HTMLElement>(`[data-key="${CSS.escape(anchor)}"]`)
+    if (!row) return
+    const prev = row.previousElementSibling as HTMLElement | null
+    const head = el.querySelector('thead')?.getBoundingClientRect().height ?? 0
+    // Show the previous match too only if both fit above the fade at the bottom.
+    const room = el.clientHeight - head - 48
+    const top = prev && prev.offsetHeight + row.offsetHeight <= room ? prev : row
+    el.scrollTop = Math.max(0, top.offsetTop - head)
+  }, [anchor])
+
   useEffect(() => {
     const el = ref.current
     if (!el || !enabled) return
@@ -161,19 +209,22 @@ function AutoScroll({ enabled, reduced, focusable, labelledBy, children }: {
     }
   }, [enabled, reduced])
   return (
-    <div
-      ref={ref}
-      className="widget-body"
-      tabIndex={focusable ? 0 : undefined}
-      role={focusable ? 'group' : undefined}
-      aria-labelledby={focusable ? labelledBy : undefined}
-      onPointerEnter={() => { hold.current = true }}
-      onPointerLeave={() => { hold.current = false }}
-      onFocus={() => { hold.current = true }}
-      onBlur={() => { hold.current = false }}
-    >
-      {children}
-    </div>
+    <>
+      <div
+        ref={ref}
+        className={`widget-body ${below && (ref.current?.clientHeight ?? 0) > 112 ? 'has-more' : ''}`}
+        tabIndex={focusable ? 0 : undefined}
+        role={focusable ? 'group' : undefined}
+        aria-labelledby={focusable ? labelledBy : undefined}
+        onPointerEnter={() => { hold.current = true }}
+        onPointerLeave={() => { hold.current = false }}
+        onFocus={() => { hold.current = true }}
+        onBlur={() => { hold.current = false }}
+      >
+        {children}
+      </div>
+      {below ? <p className="more-below" aria-hidden>+{below} more below</p> : null}
+    </>
   )
 }
 
@@ -242,17 +293,17 @@ function NextMatch({ ctx }: { ctx: DisplayCtx }) {
       </div>
       <div className="nm-grid">
         <div>
-          <h3>With</h3>
+          <h3><span>With</span><span className="rl">{ratingLabel(ctx)}</span></h3>
           <ul className="chip-list">
             {s.partners.length
-              ? s.partners.map(t => <TeamChip key={t.team} ctx={ctx} team={t.team} alliance={s.alliance!} flags={chipFlags(t)} />)
+              ? s.partners.map(t => <TeamChip key={t.team} ctx={ctx} team={t.team} alliance={s.alliance!} flags={chipFlags(t)} labelled={false} />)
               : <li className="muted">No partner</li>}
           </ul>
         </div>
         <div>
-          <h3>Against</h3>
+          <h3><span>Against</span><span className="rl">{ratingLabel(ctx)}</span></h3>
           <ul className="chip-list">
-            {s.opponents.map(t => <TeamChip key={t.team} ctx={ctx} team={t.team} alliance={t.alliance} flags={chipFlags(t)} />)}
+            {s.opponents.map(t => <TeamChip key={t.team} ctx={ctx} team={t.team} alliance={t.alliance} flags={chipFlags(t)} labelled={false} />)}
           </ul>
         </div>
       </div>
@@ -438,17 +489,17 @@ function OurSchedule({ ctx }: { ctx: DisplayCtx }) {
           const est = ctx.timing.estimates.get(m.key)
           const t = m.played ? m.actual ?? m.scheduled : ctx.prefs.adjustForDelay ? est ?? m.scheduled : m.scheduled
           return (
-            <tr key={m.key} className={m.key === next ? 'next' : ''} aria-current={m.key === next ? 'true' : undefined}>
+            <tr key={m.key} data-key={m.key} className={m.key === next ? 'next' : ''} aria-current={m.key === next ? 'true' : undefined}>
               <td><strong>{m.label}</strong>{m.key === next ? <span className="sr-only"> (next)</span> : null}</td>
               <td className="num">{!m.played && est != null && ctx.prefs.adjustForDelay ? '~' : ''}{formatClock(t, ctx.timeZone, ctx.prefs.clock)}</td>
               <td>
                 <span className="alliance-cell">
                   {s.alliance ? <AllianceTag alliance={s.alliance} /> : null}
                   <span className="sr-only">with</span>
-                  <TeamsInline ctx={ctx} teams={s.partners.map(p => p.team)} />
+                  <TeamsInline ctx={ctx} teams={s.partners.map(p => p.team)} named />
                 </span>
               </td>
-              <td><TeamsInline ctx={ctx} teams={s.opponents.map(p => p.team)} /></td>
+              <td><TeamsInline ctx={ctx} teams={s.opponents.map(p => p.team)} named /></td>
               <td className="r">
                 {res && mine && theirs ? <ResultBadge result={res} score={`${mine.total}–${theirs.total}`} /> : m.key === next ? <span className="badge soon">Next</span> : <span className="muted">–</span>}
               </td>
@@ -512,6 +563,7 @@ function Rankings({ ctx }: { ctx: DisplayCtx }) {
   const { rankings } = ctx.snapshot
   if (!rankings.length) return <Empty title="No rankings yet"><span>Rankings appear after the first qualification matches.</span></Empty>
   return (
+    <>
     <table className="table">
       <caption className="sr-only">Event rankings</caption>
       <thead>
@@ -543,6 +595,10 @@ function Rankings({ ctx }: { ctx: DisplayCtx }) {
         })}
       </tbody>
     </table>
+    <p className="table-key">
+      RS: ranking score · W-L-T: wins, losses, ties · {ratingLabel(ctx) === 'EPA' ? 'EPA: expected points added' : 'OPR: offensive power rating'}
+    </p>
+    </>
   )
 }
 

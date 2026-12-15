@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next'
 import { Atkinson_Hyperlegible, IBM_Plex_Mono, IBM_Plex_Sans, Space_Grotesk } from 'next/font/google'
+import './pulse-tokens.css'
 import './globals.css'
 
 // Same type as PulsePoint, plus Atkinson Hyperlegible as the low-vision option.

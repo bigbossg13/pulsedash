@@ -75,11 +75,13 @@ export function ResultBadge({ result, score }: { result: Result; score?: string 
   )
 }
 
-export function TeamChip({ ctx, team, alliance, showOpr = true, flags }: {
+export function TeamChip({ ctx, team, alliance, showOpr = true, labelled = true, flags }: {
   ctx: DisplayCtx
   team: number
   alliance?: AllianceColor
   showOpr?: boolean
+  /** Say "EPA"/"OPR" in the chip; off when a column heading already says it. */
+  labelled?: boolean
   flags?: string[]
 }) {
   const me = ctx.team === team
@@ -97,22 +99,26 @@ export function TeamChip({ ctx, team, alliance, showOpr = true, flags }: {
       </span>
       {flags?.map(f => <span key={f} className="flag">{f}</span>)}
       {showOpr && opr != null ? (
-        <span className="opr" title={label === 'EPA' ? 'Expected points added' : 'Offensive power rating'}>{label} {fmt(opr)}</span>
+        <span className="opr" title={label === 'EPA' ? 'Expected points added' : 'Offensive power rating'}>
+          {labelled ? `${label} ` : <span className="sr-only">{label} </span>}{fmt(opr)}
+        </span>
       ) : null}
     </li>
   )
 }
 
 /** Inline list of team numbers with the team and watched teams marked. */
-export function TeamsInline({ ctx, teams }: { ctx: DisplayCtx; teams: number[] }) {
+export function TeamsInline({ ctx, teams, named = false }: { ctx: DisplayCtx; teams: number[]; named?: boolean }) {
   return (
-    <span className="teams-inline">
+    <span className={`teams-inline ${named ? 'named' : ''}`}>
       {teams.map(n => {
         const me = n === ctx.team
         const watch = !me && ctx.watch.has(n)
+        const name = named ? teamName(ctx, n) : null
         return (
           <span key={n} className={`t ${me ? 'me' : ''} ${watch ? 'watch' : ''}`}>
-            {n}
+            {named ? <span className="tn-n">{n}</span> : n}
+            {name ? <span className="tn-name">{name}</span> : null}
             {me ? <span className="sr-only"> (you)</span> : null}
           </span>
         )

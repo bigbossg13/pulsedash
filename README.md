@@ -59,7 +59,7 @@ cached on the device, so a reload on flaky venue Wi-Fi still shows something.
 Everything is under ⚙ **Settings** on the display and is saved per team on the
 device:
 
-- Layout: presets (pit overview, match focus, scouting, visitors, whole event) or arrange up to three columns of widgets.
+- Layout: presets (pit overview, match focus, scouting, visitors, whole event) or arrange up to three columns of widgets (drag them, or use the arrow buttons).
 - Pages: up to four pages that rotate on a timer (great for TVs). The display jumps to your Next match page and holds it while it's time to queue or you're on the field.
 - **Phone remote**: scan a QR code on the display to change pages, pause rotation, switch theme or text size, refresh, or put a short message on the screen ("Back in 5 minutes") from your phone. Needs the proxy.
 - Team color, logo, name, welcome message, pre-match checklist and teams to highlight.
