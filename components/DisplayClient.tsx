@@ -7,7 +7,8 @@ import { applyNexus, nexusDelay, nexusOnField, type NexusEvent } from '@/lib/nex
 import { DEMO_CODE, DEMO_TEAM } from '@/lib/demo'
 import { estimateTiming, nextOnField, oprRanks, ordinal, queueStatus, resultFor, teamMatches } from '@/lib/derive'
 import { TEAM_THEME_VARS, teamThemeVars } from '@/lib/teamTheme'
-import { BRAND_ORANGE, decodePrefs, loadPrefs, readableInk, savePrefs, type PitPrefs } from '@/lib/settings'
+import { BRAND_ORANGE, pagesOf, decodePrefs, loadPrefs, readableInk, sanitizePrefs, savePrefs, type PitPrefs } from '@/lib/settings'
+import { MESSAGE_KEY, REMOTE_CHANGED, loadRoom, relayBase, syncDisplay, type RemoteCommand, type RemoteState } from '@/lib/remote'
 import { currentSeason, formatClock, formatDuration, seasonLabel } from '@/lib/time'
 import type { EventSnapshot, SourceStatus } from '@/lib/types'
 import type { Timing } from '@/lib/derive'
@@ -65,7 +66,9 @@ function Display({ season, code, team, demo }: { season: number; code: string; t
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [notice, setNotice] = useState('')
 
+  const prefsRef = useRef(prefs)
   const updatePrefs = useCallback((p: PitPrefs) => {
+    prefsRef.current = p
     setPrefsState(p)
     savePrefs(team, p)
   }, [team])
@@ -147,8 +150,33 @@ function Display({ season, code, team, demo }: { season: number; code: string; t
   const place = [snapshot.event?.venue, snapshot.event?.city, snapshot.event?.state].filter(Boolean).join(', ')
   const field = fieldStatus(snapshot, timing, now, timeZone, prefs)
   const nx = snapshot.nexus?.nowQueuing ? nexusField(snapshot.nexus) : null
-  const columns = prefs.columns.length
-  const gridTemplateColumns = columns === 3 ? '1.15fr 1fr 1fr' : columns === 2 ? '1.1fr 1fr' : '1fr'
+  const gridFor = (cols: number) => (cols === 3 ? '1.15fr 1fr 1fr' : cols === 2 ? '1.1fr 1fr' : '1fr')
+  const pager = usePages(prefs, queue?.kind ?? null, settingsOpen)
+
+  // Phone remote: a short message shown on the display, and the commands the phone can send.
+  const [remoteMessage, setRemoteMessageState] = useState('')
+  useEffect(() => { try { setRemoteMessageState(localStorage.getItem(MESSAGE_KEY) ?? '') } catch { /* ignore */ } }, [])
+  const setRemoteMessage = (m: string) => {
+    setRemoteMessageState(m)
+    try { if (m) localStorage.setItem(MESSAGE_KEY, m); else localStorage.removeItem(MESSAGE_KEY) } catch { /* ignore */ }
+  }
+  const onRemote = (c: RemoteCommand) => {
+    switch (c.cmd) {
+      case 'next': return pager.next()
+      case 'prev': return pager.prev()
+      case 'page': return pager.go(c.n - 1)
+      case 'rotate': return pager.setPaused(!c.on)
+      case 'theme': return updatePrefs(sanitizePrefs({ ...prefsRef.current, theme: c.value }, team))
+      case 'text': return updatePrefs(sanitizePrefs({ ...prefsRef.current, textSize: c.value }, team))
+      case 'refresh': return refreshNow()
+      case 'message': return setRemoteMessage(c.text)
+      case 'clear': return setRemoteMessage('')
+    }
+  }
+  const remote = useRemote(prefs.proxy, {
+    name: team != null ? `${team} · ${title}` : title, event: eventName, page: pager.page + 1, pages: pager.pages.length,
+    paused: pager.paused, held: pager.held, theme: prefs.theme, textSize: prefs.textSize, message: remoteMessage,
+  }, onRemote)
 
   useEffect(() => {
     document.title = `${team != null ? `${team} · ` : ''}${eventName} · PulseDash`
@@ -210,16 +238,26 @@ function Display({ season, code, team, demo }: { season: number; code: string; t
 
       <main id="dashboard" className="d-main" tabIndex={-1}>
         <h1 className="sr-only">{team != null ? `Pit display for team ${team}, ${title}, at ${eventName}` : `Pit display for ${eventName}`}</h1>
+        {remoteMessage ? (
+          <div className="remote-msg" role="status">
+            <span>{remoteMessage}</span>
+            <button type="button" className="btn ghost small" onClick={() => setRemoteMessage('')}>Clear<span className="sr-only"> message</span></button>
+          </div>
+        ) : null}
         {!hasData ? (
           <LoadingOrError sources={snapshot.sources} code={code} season={season} changeEventHref={changeEventHref} />
         ) : (
-          <div className="d-columns" style={{ gridTemplateColumns } as CSSProperties}>
-            {prefs.columns.map((col, i) => (
-              <div className="d-col" key={i}>
-                {col.map(id => <Widget key={id} id={id} ctx={ctx} />)}
-              </div>
-            ))}
-          </div>
+          pager.pages.map((page, p) => (
+            // Every page stays mounted so streams and 3D views don't restart on each turn.
+            <div className="d-columns" key={p} hidden={p !== pager.page} style={{ gridTemplateColumns: gridFor(page.length) } as CSSProperties}
+              aria-label={pager.pages.length > 1 ? `Page ${p + 1} of ${pager.pages.length}` : undefined} role={pager.pages.length > 1 ? 'group' : undefined}>
+              {page.map((col, i) => (
+                <div className="d-col" key={i}>
+                  {col.map(id => <Widget key={id} id={id} ctx={ctx} />)}
+                </div>
+              ))}
+            </div>
+          ))
         )}
       </main>
 
@@ -229,8 +267,21 @@ function Display({ season, code, team, demo }: { season: number; code: string; t
           <SourceLabel name="FTC Events" status={snapshot.sources.ftcEvents} now={now} />
           <SourceLabel name="Nexus" status={nexusStatus} now={now} />
           <SourceLabel name="EPA" status={epaStatus} now={now} />
+          {remote.status !== 'off' ? <span className={`src ${remote.status}`}>Phone remote: {remote.status === 'ok' ? 'on' : 'can’t reach the relay'}</span> : null}
           {snapshot.provenance.matches ? <span>Schedule from {snapshot.provenance.matches === 'ftcEvents' ? 'FTC Events' : 'FTCScout'}</span> : null}
         </div>
+        {pager.pages.length > 1 ? (
+          <div className="pager" role="group" aria-label="Pages">
+            <button type="button" className="btn ghost small" onClick={pager.prev} aria-label="Previous page">‹</button>
+            <span className="num">Page {pager.page + 1} of {pager.pages.length}</span>
+            <button type="button" className="btn ghost small" onClick={pager.next} aria-label="Next page">›</button>
+            {pager.held ? <span className="badge soon">Held for your match</span> : (
+              <button type="button" className="btn ghost small" aria-pressed={pager.paused} onClick={() => pager.setPaused(!pager.paused)}>
+                {pager.paused ? 'Resume rotating' : 'Pause rotating'}
+              </button>
+            )}
+          </div>
+        ) : null}
         <span>{code} · {seasonLabel(season)} season</span>
       </footer>
 
@@ -435,4 +486,103 @@ function useNexusNews(nexus: NexusEvent | null) {
     if (fresh.length) setText(`Announcement: ${fresh.map(a => a.text).join(' ')}`)
   }, [nexus])
   return text
+}
+
+/**
+ * Rotates between the display's pages. Rotation stops while the settings are
+ * open or someone paused it, and (with queueJump) the page with Next match is
+ * shown and held while the team should be queuing or is on the field.
+ */
+function usePages(prefs: PitPrefs, queueKind: string | null, settingsOpen: boolean) {
+  const pages = useMemo(() => pagesOf(prefs), [prefs])
+  const [page, setPage] = useState(0)
+  const [paused, setPaused] = useState(false)
+  const matchPage = pages.findIndex(p => p.flat().includes('next-match'))
+  const held = prefs.queueJump && pages.length > 1 && matchPage >= 0 && (queueKind === 'now' || queueKind === 'on-field')
+  const current = Math.min(page, pages.length - 1)
+
+  useEffect(() => {
+    if (held) setPage(matchPage)
+  }, [held, matchPage])
+
+  const rotating = pages.length > 1 && !paused && !held && !settingsOpen
+  useEffect(() => {
+    if (!rotating) return
+    const t = setTimeout(() => setPage(p => (p + 1) % pages.length), prefs.rotateSeconds * 1000)
+    return () => clearTimeout(t)
+  }, [rotating, current, pages.length, prefs.rotateSeconds])
+
+  const n = pages.length
+  const go = useCallback((to: number) => setPage(((to % n) + n) % n), [n])
+  // Relative to the latest page, so two quick "next" presses move two pages.
+  const step = useCallback((d: number) => setPage(p => (((Math.min(p, n - 1) + d) % n) + n) % n), [n])
+  return {
+    pages,
+    page: current,
+    paused,
+    held,
+    setPaused,
+    go,
+    next: () => step(1),
+    prev: () => step(-1),
+  }
+}
+
+/**
+ * Syncs with the phone remote's relay while this device has a room code:
+ * reports what's on screen and runs the phone's commands. Polls every 2 s
+ * while a phone was used in the last two minutes, otherwise every 12 s, to
+ * keep the relay's request count low.
+ */
+function useRemote(proxy: string, state: RemoteState, onCommand: (c: RemoteCommand) => void) {
+  const [room, setRoom] = useState<string | null>(null)
+  const [status, setStatus] = useState<'off' | 'ok' | 'error'>('off')
+  const stateRef = useRef(state)
+  stateRef.current = state
+  const cmdRef = useRef(onCommand)
+  cmdRef.current = onCommand
+  const base = relayBase(proxy)
+
+  useEffect(() => {
+    const read = () => setRoom(loadRoom())
+    read()
+    window.addEventListener(REMOTE_CHANGED, read)
+    window.addEventListener('storage', read)
+    return () => {
+      window.removeEventListener(REMOTE_CHANGED, read)
+      window.removeEventListener('storage', read)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!room || !base) {
+      setStatus('off')
+      return
+    }
+    let stopped = false
+    let after: number | null = null
+    let timer: ReturnType<typeof setTimeout>
+    const tick = async () => {
+      let fast = false
+      try {
+        const r = await syncDisplay(base, room, after, stateRef.current)
+        if (stopped) return
+        // The first sync only learns where the queue is, so old commands aren't replayed.
+        if (after != null) for (const c of r.cmds) cmdRef.current(c)
+        after = r.seq
+        fast = r.now - r.phoneAt < 120_000
+        setStatus('ok')
+      } catch {
+        if (!stopped) setStatus('error')
+      }
+      if (!stopped) timer = setTimeout(tick, fast ? 2000 : 12_000)
+    }
+    void tick()
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
+  }, [room, base])
+
+  return { room, status }
 }

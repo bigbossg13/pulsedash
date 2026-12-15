@@ -15,13 +15,32 @@ What it does:
 - Adds the API key on the server. The key never reaches the browser.
 - Caches each response for 15 seconds, so a whole event full of pit screens costs one upstream request per endpoint every 15 s.
 - Only answers sites listed in `ALLOWED_ORIGINS`.
+- Relays the **phone remote** (`/remote/<code>`): a phone posts a few fixed display commands and the display collects them. Rooms hold nothing but those commands (kept for a minute) and the display's status, in memory, and are rate limited. On Cloudflare each room is a Durable Object; with Node they live in memory.
 
 ## 1. Get an API key
 
 Register for a free key at <https://ftc-events.firstinspires.org/services/API/register>.
 You receive a username and an authorization token.
 
-## 2a. Deploy to Cloudflare Workers (free tier is plenty)
+## 2a. Deploy to Cloudflare Workers with GitHub Actions (recommended)
+
+The **Deploy FTC Events proxy** workflow (`.github/workflows/proxy.yml`) deploys
+the Worker whenever `proxy/` changes on `main`, or when you run it by hand.
+
+1. In Cloudflare (free account): *My Profile → API Tokens → Create Token*, use
+   the **Edit Cloudflare Workers** template. Note your **Account ID** (on the
+   Workers & Pages overview page).
+2. In GitHub: *Settings → Secrets and variables → Actions → Secrets*, add
+   `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `FTC_EVENTS_USERNAME`,
+   `FTC_EVENTS_TOKEN` and, optionally, `NEXUS_API_KEY`.
+3. *Actions → Deploy FTC Events proxy → Run workflow*. The run summary shows
+   the Worker URL.
+4. Add that URL as the repository **variable** `FTC_EVENTS_PROXY_URL`
+   (same page, *Variables* tab) and re-run *Deploy to GitHub Pages*.
+
+Without the Cloudflare secrets the workflow runs the proxy tests and skips the deploy.
+
+## 2b. Or deploy from your computer
 
 ```sh
 cd proxy
@@ -35,7 +54,7 @@ Edit `ALLOWED_ORIGINS` in `wrangler.toml` if the display is hosted somewhere
 other than `https://bigbossg13.github.io`. Wrangler prints the worker URL,
 e.g. `https://pulsedash-ftc-events-proxy.<you>.workers.dev`.
 
-## 2b. Or run it with Node
+## 2c. Or run it with Node
 
 ```sh
 FTC_EVENTS_USERNAME=... FTC_EVENTS_TOKEN=... npm run proxy   # http://localhost:8787

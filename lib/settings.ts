@@ -1,4 +1,5 @@
 import { isSafeCadUrl } from './cad'
+import { MAX_QR, isSafeQrUrl, type QrItem } from './qr'
 
 // Display preferences. Each team keeps its own profile on the device
 // (localStorage, keyed by team number) and can move it to another screen
@@ -7,7 +8,7 @@ import { isSafeCadUrl } from './cad'
 
 export const WIDGET_IDS = [
   'next-match', 'team-status', 'match-preview', 'our-schedule', 'last-result',
-  'rankings', 'upcoming', 'alliances', 'checklist', 'message', 'announcements', 'robot',
+  'rankings', 'upcoming', 'alliances', 'checklist', 'message', 'announcements', 'robot', 'livestream', 'bracket', 'qr',
 ] as const
 export type WidgetId = (typeof WIDGET_IDS)[number]
 
@@ -19,8 +20,14 @@ export type Clock = 'auto' | '12h' | '24h'
 
 export interface PitPrefs {
   v: 1
-  /** Up to three columns of widgets, left to right, top to bottom. */
+  /** Up to three columns of widgets, left to right, top to bottom. This is page 1. */
   columns: WidgetId[][]
+  /** Pages 2–4, each laid out like `columns`. With any, the display rotates between pages. */
+  morePages: WidgetId[][][]
+  /** Seconds each page stays up when rotating. */
+  rotateSeconds: number
+  /** Go to the page with "Next match" and hold it while it's time to queue or on the field. */
+  queueJump: boolean
   theme: Theme
   textSize: TextSize
   font: FontChoice
@@ -40,6 +47,10 @@ export interface PitPrefs {
   cadUrl: string
   /** Caption under the robot model. */
   cadCaption: string
+  /** Livestream link to use instead of the event's own (YouTube, Twitch or any page). */
+  streamUrl: string
+  /** Codes for the QR code widget: website, socials, donations. */
+  qrCodes: QrItem[]
   message: string
   checklist: string[]
   /** Teams to highlight (partners, rivals, friends). */
@@ -106,6 +117,9 @@ export const LAYOUT_PRESETS: LayoutPreset[] = [
 export const DEFAULT_PREFS: PitPrefs = {
   v: 1,
   columns: LAYOUT_PRESETS[0].columns,
+  morePages: [],
+  rotateSeconds: 20,
+  queueJump: true,
   theme: 'auto',
   textSize: 'm',
   font: 'brand',
@@ -118,6 +132,8 @@ export const DEFAULT_PREFS: PitPrefs = {
   logo: '',
   cadUrl: '',
   cadCaption: '',
+  streamUrl: '',
+  qrCodes: [],
   message: '',
   checklist: ['Battery charged and strapped in', 'Controllers paired and charged', 'Robot powered on and initialized', 'Correct autonomous selected'],
   watch: [],
@@ -170,6 +186,13 @@ export function isSafeProxy(v: string): boolean {
   }
 }
 
+export const MAX_PAGES = 4
+
+/** Page 1 and the extra pages, in order. */
+export function pagesOf(prefs: Pick<PitPrefs, 'columns' | 'morePages'>): WidgetId[][][] {
+  return [prefs.columns, ...prefs.morePages]
+}
+
 export function sanitizeColumns(v: unknown): WidgetId[][] | null {
   if (!Array.isArray(v)) return null
   const seen = new Set<WidgetId>()
@@ -194,6 +217,11 @@ export function sanitizePrefs(input: unknown, team: number | null = null): PitPr
   return {
     v: 1,
     columns: sanitizeColumns(p.columns) ?? d.columns,
+    morePages: Array.isArray(p.morePages)
+      ? p.morePages.slice(0, MAX_PAGES - 1).map(sanitizeColumns).filter((c): c is WidgetId[][] => c != null)
+      : d.morePages,
+    rotateSeconds: clampInt(p.rotateSeconds, 5, 600, d.rotateSeconds),
+    queueJump: bool(p.queueJump, d.queueJump),
     theme: oneOf(p.theme, ['auto', 'light', 'dark', 'contrast'], d.theme),
     textSize: oneOf(p.textSize, ['m', 'l', 'xl', 'xxl'], d.textSize),
     font: oneOf(p.font, ['brand', 'readable'], d.font),
@@ -206,6 +234,13 @@ export function sanitizePrefs(input: unknown, team: number | null = null): PitPr
     logo,
     cadUrl: typeof p.cadUrl === 'string' && isSafeCadUrl(p.cadUrl.trim()) ? p.cadUrl.trim() : '',
     cadCaption: text(p.cadCaption, 120),
+    streamUrl: typeof p.streamUrl === 'string' && /^https:\/\//.test(p.streamUrl.trim()) && p.streamUrl.length <= 300 ? p.streamUrl.trim() : '',
+    qrCodes: Array.isArray(p.qrCodes)
+      ? p.qrCodes
+        .filter((q): q is QrItem => !!q && typeof q === 'object' && typeof (q as QrItem).url === 'string' && isSafeQrUrl((q as QrItem).url.trim()))
+        .map(q => ({ label: text(q.label, 40).trim(), url: q.url.trim() }))
+        .slice(0, MAX_QR)
+      : d.qrCodes,
     message: text(p.message, 280, true),
     checklist: Array.isArray(p.checklist) ? p.checklist.map(i => text(i, 80).trim()).filter(Boolean).slice(0, 12) : d.checklist,
     watch: Array.isArray(p.watch)

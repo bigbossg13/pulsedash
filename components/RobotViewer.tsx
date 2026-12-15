@@ -104,6 +104,8 @@ export default function RobotViewer({ source, color, spin, label }: {
 
       const loop = () => {
         frame = requestAnimationFrame(loop)
+        // Skip drawing while this page of the display is hidden.
+        if (el.offsetParent === null) return
         controls.update()
         renderer.render(scene, camera)
       }
