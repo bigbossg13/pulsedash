@@ -1,3 +1,11 @@
+# Builds the site and publishes it to GitHub Pages.
+#
+# Optional: with the Cloudflare secrets below, it first deploys the small
+# proxy in proxy/ (official FTC Events data + the phone remote) and builds the
+# site pointing at it. Without them the site uses FTCScout only.
+#   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID   (free Cloudflare account)
+#   FTC_EVENTS_USERNAME, FTC_EVENTS_TOKEN         (free FTC Events API key)
+#   NEXUS_API_KEY                                 (optional)
 name: Deploy to GitHub Pages
 
 on:
@@ -18,7 +26,50 @@ permissions:
   id-token: write
 
 jobs:
+  proxy:
+    runs-on: ubuntu-latest
+    env:
+      ENABLED: ${{ github.event_name != 'pull_request' && secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+      WRANGLER: wrangler@4.170.0
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    outputs:
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.ENABLED == 'true'
+
+      - name: Deploy the proxy to Cloudflare
+        id: deploy
+        if: env.ENABLED == 'true'
+        # A proxy problem shouldn't take the site down: it then builds with FTCScout only.
+        continue-on-error: true
+        working-directory: proxy
+        env:
+          FTC_EVENTS_USERNAME: ${{ secrets.FTC_EVENTS_USERNAME }}
+          FTC_EVENTS_TOKEN: ${{ secrets.FTC_EVENTS_TOKEN }}
+          NEXUS_API_KEY: ${{ secrets.NEXUS_API_KEY }}
+        run: |
+          node --test handler.test.mjs remote.test.mjs
+          npx --yes "$WRANGLER" deploy 2>&1 | tee "$RUNNER_TEMP/deploy.log"
+          # Upload only the keys that are set, so a missing optional one isn't blanked.
+          file="$RUNNER_TEMP/worker-secrets.json"
+          node -e '
+            const o = {}
+            for (const k of ["FTC_EVENTS_USERNAME", "FTC_EVENTS_TOKEN", "NEXUS_API_KEY"]) if (process.env[k]) o[k] = process.env[k]
+            require("fs").writeFileSync(process.argv[1], JSON.stringify(o), { mode: 0o600 })
+          ' "$file"
+          if [ "$(cat "$file")" != "{}" ]; then npx --yes "$WRANGLER" secret bulk "$file"; fi
+          rm -f "$file"
+          url=$(grep -Eo 'https://[A-Za-z0-9.-]+\.workers\.dev' "$RUNNER_TEMP/deploy.log" | head -n1 || true)
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Proxy: ${url:-deployed (URL not found in the log)}" >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "$FTC_EVENTS_USERNAME" ] || [ -z "$FTC_EVENTS_TOKEN" ]; then
+            echo "::warning::FTC_EVENTS_USERNAME / FTC_EVENTS_TOKEN aren't set: the proxy can't reach the FTC Events API (the phone remote still works)."
+          fi
+
   build:
+    needs: proxy
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -42,9 +93,9 @@ jobs:
       - name: Build
         env:
           NEXT_PUBLIC_BASE_PATH: ${{ steps.pages.outputs.base_path }}
-          # Optional FTC Events API proxy (see proxy/README.md). Set it under
-          # Settings → Secrets and variables → Actions → Variables.
-          NEXT_PUBLIC_FTC_EVENTS_PROXY: ${{ vars.FTC_EVENTS_PROXY_URL }}
+          # The proxy deployed above, or a proxy hosted elsewhere set as the
+          # repository variable FTC_EVENTS_PROXY_URL. Empty: FTCScout only.
+          NEXT_PUBLIC_FTC_EVENTS_PROXY: ${{ needs.proxy.outputs.url || vars.FTC_EVENTS_PROXY_URL }}
         run: npm run build
 
       - name: Upload Pages artifact

@@ -17,30 +17,40 @@ What it does:
 - Only answers sites listed in `ALLOWED_ORIGINS`.
 - Relays the **phone remote** (`/remote/<code>`): a phone posts a few fixed display commands and the display collects them. Rooms hold nothing but those commands (kept for a minute) and the display's status, in memory, and are rate limited. On Cloudflare each room is a Durable Object; with Node they live in memory.
 
-## 1. Get an API key
+## Do I need it?
 
-Register for a free key at <https://ftc-events.firstinspires.org/services/API/register>.
-You receive a username and an authorization token.
+No. Without it the display runs on FTCScout alone, which has everything but
+is about a minute behind. The proxy adds:
 
-## 2a. Deploy to Cloudflare Workers with GitHub Actions (recommended)
+- **Official FTC Events data**, seconds after it's posted (needs a free key).
+- **The phone remote**, which needs somewhere for the phone and the display to
+  pass messages.
 
-The **Deploy FTC Events proxy** workflow (`.github/workflows/proxy.yml`) deploys
-the Worker whenever `proxy/` changes on `main`, or when you run it by hand.
+GitHub Pages only serves files, so it can't keep a secret key or pass
+messages. The proxy is the tiny server that does those two jobs. Cloudflare
+Workers runs it for free; you never manage a server.
 
-1. In Cloudflare (free account): *My Profile → API Tokens → Create Token*, use
-   the **Edit Cloudflare Workers** template. Note your **Account ID** (on the
-   Workers & Pages overview page).
-2. In GitHub: *Settings → Secrets and variables → Actions → Secrets*, add
-   `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `FTC_EVENTS_USERNAME`,
-   `FTC_EVENTS_TOKEN` and, optionally, `NEXUS_API_KEY`.
-3. *Actions → Deploy FTC Events proxy → Run workflow*. The run summary shows
-   the Worker URL.
-4. Add that URL as the repository **variable** `FTC_EVENTS_PROXY_URL`
-   (same page, *Variables* tab) and re-run *Deploy to GitHub Pages*.
+## Set it up (about 10 minutes, once)
 
-Without the Cloudflare secrets the workflow runs the proxy tests and skips the deploy.
+1. **FTC Events key**: register at
+   <https://ftc-events.firstinspires.org/services/API/register>. You get a
+   username and a token. (Skip this if you only want the phone remote.)
+2. **Cloudflare**: make a free account. Under *My Profile → API Tokens →
+   Create Token*, pick the **Edit Cloudflare Workers** template. Copy the
+   token, and your **Account ID** from the *Workers & Pages* page.
+3. **GitHub**: in this repository, *Settings → Secrets and variables →
+   Actions → New repository secret*, add:
+   - `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`
+   - `FTC_EVENTS_USERNAME` and `FTC_EVENTS_TOKEN`
+   - `NEXUS_API_KEY` (optional)
+4. **Run it**: *Actions → Deploy to GitHub Pages → Run workflow*.
 
-## 2b. Or deploy from your computer
+That's it. Every site deploy now also deploys the proxy and points the site
+at it. If the proxy can't deploy, the site still publishes, on FTCScout only.
+
+## Other ways to host it
+
+### Deploy from your computer
 
 ```sh
 cd proxy
@@ -54,7 +64,7 @@ Edit `ALLOWED_ORIGINS` in `wrangler.toml` if the display is hosted somewhere
 other than `https://bigbossg13.github.io`. Wrangler prints the worker URL,
 e.g. `https://pulsedash-ftc-events-proxy.<you>.workers.dev`.
 
-## 2c. Or run it with Node
+### Run it with Node
 
 ```sh
 FTC_EVENTS_USERNAME=... FTC_EVENTS_TOKEN=... npm run proxy   # http://localhost:8787
@@ -62,12 +72,10 @@ FTC_EVENTS_USERNAME=... FTC_EVENTS_TOKEN=... npm run proxy   # http://localhost:
 
 `PORT` and `ALLOWED_ORIGINS` are optional.
 
-## 3. Point the display at it
+### Point the display at a proxy hosted elsewhere
 
-- For everyone using your build: set the repository variable
-  `FTC_EVENTS_PROXY_URL` (Settings → Secrets and variables → Actions →
-  Variables). The deploy workflow passes it to the build as
-  `NEXT_PUBLIC_FTC_EVENTS_PROXY`. Locally, put
+- For everyone: set the repository **variable** `FTC_EVENTS_PROXY_URL`
+  (used when the Cloudflare secrets aren't set). Locally, put
   `NEXT_PUBLIC_FTC_EVENTS_PROXY=http://localhost:8787` in `.env.local`.
 - For one screen: open the display's **Settings → Data** and paste the URL.
 

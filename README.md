@@ -85,10 +85,10 @@ only build and test). One-time setup: **Settings → Pages → Build and
 deployment → Source: GitHub Actions**. The build reads the site's path from
 the Pages settings, so a renamed repo or a custom domain needs no code change.
 
-Pages can't hold the FTC Events API key, so without the proxy the display uses
-FTCScout only. To add the official API, deploy the proxy to Cloudflare Workers
-(free, see [`proxy/README.md`](proxy/README.md)) and set the repository
-variable `FTC_EVENTS_PROXY_URL`.
+That's all the site needs: it runs on FTCScout. For faster official FTC
+Events data and the phone remote, add a few repository secrets and the same
+workflow also deploys a tiny free proxy on Cloudflare. See
+[`proxy/README.md`](proxy/README.md).
 
 ## Development
 

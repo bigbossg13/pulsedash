@@ -2,7 +2,7 @@
 //   npx wrangler secret put FTC_EVENTS_USERNAME
 //   npx wrangler secret put FTC_EVENTS_TOKEN
 //   npx wrangler secret put NEXUS_API_KEY   (optional)
-// or let the "Deploy FTC Events proxy" GitHub workflow do it.
+// or let the "Deploy to GitHub Pages" workflow do it (see README.md).
 import { createHandler } from './handler.mjs'
 import { Room } from './remote.mjs'
 
