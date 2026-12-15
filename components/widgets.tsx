@@ -10,6 +10,14 @@ import { allianceOf, ordinal, predict, record, resultFor, sides } from '@/lib/de
 import { AllianceTag, Empty, NeedsTeam, ResultBadge, TeamChip, TeamsInline, fmt, oprOf, ratingLabel, ratingOf, teamName, usesEpa, type DisplayCtx } from './ui'
 import { epaPredictionFor } from '@/lib/epa'
 import { BellIcon, ClockIcon, FieldIcon, PauseIcon, PlayIcon } from './icons'
+import dynamic from 'next/dynamic'
+import { CAD_CHANGED, cadFormatOf, loadCad, type StoredCad } from '@/lib/cad'
+import { BRAND_ORANGE } from '@/lib/settings'
+import { DEMO_TEAM } from '@/lib/demo'
+import type { CadSource } from './RobotViewer'
+
+// three.js is large: only load it when a Robot widget is on screen.
+const RobotViewer = dynamic(() => import('./RobotViewer'), { ssr: false, loading: () => <p className="robot-msg">Loading the 3D viewer…</p> })
 
 export interface WidgetMeta {
   id: WidgetId
@@ -33,6 +41,7 @@ export const WIDGETS: Record<WidgetId, WidgetMeta> = {
   alliances: { id: 'alliances', title: 'Alliances', description: 'Playoff alliances once selection is done.', needsTeam: false, grow: 0.8, scrolls: true },
   checklist: { id: 'checklist', title: 'Pre-match checklist', description: 'Your own checklist. It resets for every match.', needsTeam: false, grow: 1, scrolls: true },
   announcements: { id: 'announcements', title: 'Announcements', description: 'Event announcements and parts requests from FTC Nexus.', needsTeam: false, grow: 1, scrolls: true },
+  robot: { id: 'robot', title: 'Our robot', description: 'Your robot CAD in 3D, slowly turning. Drag to look around.', needsTeam: false, grow: 1.5 },
   message: { id: 'message', title: 'Welcome', description: 'Your team message and logo for visitors.', needsTeam: false, grow: 1 },
 }
 
@@ -79,6 +88,7 @@ function WidgetContent({ id, ctx }: { id: WidgetId; ctx: DisplayCtx }) {
     case 'alliances': return <Alliances ctx={ctx} />
     case 'checklist': return <Checklist ctx={ctx} />
     case 'message': return <Message ctx={ctx} />
+    case 'robot': return <Robot ctx={ctx} />
     case 'announcements': return <Announcements ctx={ctx} />
   }
 }
@@ -687,6 +697,61 @@ function Announcements({ ctx }: { ctx: DisplayCtx }) {
           </ul>
         </>
       ) : null}
+    </div>
+  )
+}
+
+// ── Robot (CAD) ──────────────────────────────────────────────────────────────
+
+function Robot({ ctx }: { ctx: DisplayCtx }) {
+  const [stored, setStored] = useState<StoredCad | null | undefined>(undefined)
+  const [paused, setPaused] = useState(false)
+  useEffect(() => {
+    let live = true
+    const read = () => loadCad(ctx.team).then(c => { if (live) setStored(c) })
+    read()
+    window.addEventListener(CAD_CHANGED, read)
+    return () => {
+      live = false
+      window.removeEventListener(CAD_CHANGED, read)
+    }
+  }, [ctx.team])
+  if (stored === undefined) return null
+  const urlFormat = ctx.prefs.cadUrl ? cadFormatOf(ctx.prefs.cadUrl) : null
+  const source: CadSource | null = stored
+    ? { kind: 'blob', data: stored.data, format: stored.format, name: stored.name }
+    : ctx.prefs.cadUrl && urlFormat
+      ? { kind: 'url', url: ctx.prefs.cadUrl, format: urlFormat }
+      : ctx.team === DEMO_TEAM
+        ? { kind: 'demo' }
+        : null
+  if (!source) {
+    return (
+      <Empty title="Show off your robot">
+        <span>Export your CAD as GLB, STL, OBJ or 3MF and add it in Settings → Robot.</span>
+      </Empty>
+    )
+  }
+  const caption = ctx.prefs.cadCaption.trim()
+  const who = ctx.prefs.displayName.trim() || (ctx.team != null ? teamName(ctx, ctx.team) : null) || 'the team'
+  const spin = !paused && !ctx.reducedMotion
+  return (
+    <div className="robot">
+      <RobotViewer
+        source={source}
+        color={ctx.prefs.accent || BRAND_ORANGE}
+        spin={spin}
+        label={`3D model of ${who}'s robot${caption ? `: ${caption}` : ''}. Drag or use the arrow keys to turn it, plus and minus to zoom, 0 to reset.`}
+      />
+      <div className="robot-foot">
+        {caption ? <p className="robot-caption">{caption}</p> : <span />}
+        {!ctx.reducedMotion ? (
+          <button type="button" className="btn ghost small" aria-pressed={paused} onClick={() => setPaused(p => !p)}>
+            {paused ? <PlayIcon size={16} /> : <PauseIcon size={16} />}
+            {paused ? 'Resume turning' : 'Pause turning'}
+          </button>
+        ) : null}
+      </div>
     </div>
   )
 }

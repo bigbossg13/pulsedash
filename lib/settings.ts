@@ -1,3 +1,5 @@
+import { isSafeCadUrl } from './cad'
+
 // Display preferences. Each team keeps its own profile on the device
 // (localStorage, keyed by team number) and can move it to another screen
 // with a share link or a JSON file. Everything read from storage, links or
@@ -5,7 +7,7 @@
 
 export const WIDGET_IDS = [
   'next-match', 'team-status', 'match-preview', 'our-schedule', 'last-result',
-  'rankings', 'upcoming', 'alliances', 'checklist', 'message', 'announcements',
+  'rankings', 'upcoming', 'alliances', 'checklist', 'message', 'announcements', 'robot',
 ] as const
 export type WidgetId = (typeof WIDGET_IDS)[number]
 
@@ -34,6 +36,10 @@ export interface PitPrefs {
   displayName: string
   /** https:// image URL or an uploaded data: URL. */
   logo: string
+  /** Link to the robot CAD (https, .glb/.gltf/.stl/.obj/.3mf). An uploaded model is kept in IndexedDB instead. */
+  cadUrl: string
+  /** Caption under the robot model. */
+  cadCaption: string
   message: string
   checklist: string[]
   /** Teams to highlight (partners, rivals, friends). */
@@ -86,8 +92,8 @@ export const LAYOUT_PRESETS: LayoutPreset[] = [
   {
     id: 'visitors',
     name: 'Visitors',
-    description: 'Your message for people stopping by, plus how you are doing.',
-    columns: [['message', 'team-status'], ['next-match', 'our-schedule']],
+    description: 'Your robot in 3D and your message for people stopping by, plus how you are doing.',
+    columns: [['robot', 'message'], ['next-match', 'team-status']],
   },
   {
     id: 'event',
@@ -110,6 +116,8 @@ export const DEFAULT_PREFS: PitPrefs = {
   clock: 'auto',
   displayName: '',
   logo: '',
+  cadUrl: '',
+  cadCaption: '',
   message: '',
   checklist: ['Battery charged and strapped in', 'Controllers paired and charged', 'Robot powered on and initialized', 'Correct autonomous selected'],
   watch: [],
@@ -196,6 +204,8 @@ export function sanitizePrefs(input: unknown, team: number | null = null): PitPr
     clock: oneOf(p.clock, ['auto', '12h', '24h'], d.clock),
     displayName: text(p.displayName, 60),
     logo,
+    cadUrl: typeof p.cadUrl === 'string' && isSafeCadUrl(p.cadUrl.trim()) ? p.cadUrl.trim() : '',
+    cadCaption: text(p.cadCaption, 120),
     message: text(p.message, 280, true),
     checklist: Array.isArray(p.checklist) ? p.checklist.map(i => text(i, 80).trim()).filter(Boolean).slice(0, 12) : d.checklist,
     watch: Array.isArray(p.watch)
