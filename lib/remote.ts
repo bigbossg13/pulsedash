@@ -9,7 +9,20 @@ const KEY = 'pulsedash:remote'
 export const REMOTE_CHANGED = 'pulsedash:remote-changed'
 export const MESSAGE_KEY = 'pulsedash:remote-message'
 
+export type VideoAction = 'play' | 'pause' | 'next' | 'prev' | 'mute' | 'unmute' | 'volume'
+export interface VideoState {
+  playing: boolean
+  muted: boolean
+  /** 0–100 */
+  volume: number
+  title: string
+}
+/** Display-internal events between the remote and the Video widget. */
+export const VIDEO_COMMAND = 'pulsedash:video-command'
+export const VIDEO_STATE = 'pulsedash:video-state'
+
 export type RemoteCommand =
+  | { cmd: 'video'; action: VideoAction; value?: number }
   | { cmd: 'next' | 'prev' | 'refresh' | 'clear' }
   | { cmd: 'page'; n: number }
   | { cmd: 'rotate'; on: boolean }
@@ -28,6 +41,8 @@ export interface RemoteState {
   theme: Theme
   textSize: TextSize
   message: string
+  /** The Video widget, when one is on the display. */
+  video?: VideoState | null
 }
 
 export function newRoomCode(): string {

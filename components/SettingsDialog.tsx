@@ -6,8 +6,12 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import {
   BRAND_ORANGE, LAYOUT_PRESETS, MAX_LOGO_BYTES, WIDGET_IDS, defaultPrefs, encodePrefs, isSafeLogo, isSafeProxy,
   MAX_PAGES, pagesOf, parseHex, sanitizeColumns, sanitizePrefs, type PitPrefs, type WidgetId,
+  COLUMN_WIDTHS, MAX_COLUMNS, MAX_SLIDE_LINKS, isSafeImageUrl, widthsOf, type ColumnWidth, type WidgetOpts, type WidgetSize, type WidgetText,
 } from '@/lib/settings'
 import { DEFAULT_PROXY } from '@/lib/ftcevents'
+import { parseVideoList } from '@/lib/video'
+import { playChime } from '@/lib/chime'
+import { MAX_MEDIA, MEDIA_CHANGED, deleteMedia, listMedia, mediaChanged, newMediaId, saveMedia, shrinkImage as shrinkMedia, type MediaItem, type MediaKind } from '@/lib/media'
 import { MAX_QR, isSafeQrUrl, type QrItem } from '@/lib/qr'
 import { REMOTE_CHANGED, formatRoom, loadRoom, newRoomCode, pairingUrl, relayBase, saveRoom } from '@/lib/remote'
 import { QrCode } from './widgets'
@@ -21,12 +25,15 @@ const TABS = [
   { id: 'look', label: 'Look & accessibility' },
   { id: 'team', label: 'Team' },
   { id: 'robot', label: 'Robot' },
+  { id: 'media', label: 'Video & photos' },
   { id: 'timing', label: 'Match timing' },
   { id: 'data', label: 'Data & screen' },
   { id: 'remote', label: 'Phone remote' },
   { id: 'share', label: 'Share & backup' },
 ] as const
 type TabId = (typeof TABS)[number]['id']
+
+const WIDTH_LABEL: Record<ColumnWidth, string> = { 1: 'Normal', 1.5: 'Wide', 2: 'Extra wide' }
 
 const TEAM_COLORS = ['#ff9b25', '#c62828', '#1d5fd1', '#2e7d32', '#6a1b9a', '#00838f', '#f9a825', '#37474f', '#d81b60', '#000000']
 
@@ -109,6 +116,7 @@ export default function SettingsDialog(props: SettingsProps) {
             {tab === 'look' && <LookTab {...props} set={set} />}
             {tab === 'team' && <TeamTab {...props} set={set} />}
             {tab === 'robot' && <RobotTab {...props} set={set} />}
+            {tab === 'media' && <MediaTab {...props} set={set} />}
             {tab === 'timing' && <TimingTab {...props} set={set} />}
             {tab === 'data' && <DataTab {...props} set={set} />}
             {tab === 'remote' && <RemoteTab {...props} set={set} />}
@@ -187,10 +195,21 @@ function LayoutTab({ prefs, onChange, team }: TabProps) {
   }
   const removePage = () => {
     if (page === 0) return
-    onChange(sanitizePrefs({ ...prefs, morePages: prefs.morePages.filter((_, i) => i !== page - 1) }, team))
+    onChange(sanitizePrefs({ ...prefs, morePages: prefs.morePages.filter((_, i) => i !== page - 1), colWidths: prefs.colWidths.filter((_, i) => i !== page) }, team))
     setPageIdx(page - 1)
     setStatus(`Page ${page + 1} removed.`)
   }
+  const widths = widthsOf(prefs, page)
+  const setWidth = (ci: number, w: ColumnWidth) => {
+    const all = pages.map((_, i) => [...(prefs.colWidths[i] ?? [])])
+    const mine = widthsOf(prefs, page)
+    mine[ci] = w
+    all[page] = mine
+    onChange(sanitizePrefs({ ...prefs, colWidths: all }, team))
+    setStatus(`Column ${ci + 1} is now ${WIDTH_LABEL[w].toLowerCase()}.`)
+  }
+  const setOpts = (id: WidgetId, patch: WidgetOpts) =>
+    onChange(sanitizePrefs({ ...prefs, widgetOpts: { ...prefs.widgetOpts, [id]: { ...prefs.widgetOpts[id], ...patch } } }, team))
   const shown = new Set(cols.flat())
   const hidden = WIDGET_IDS.filter(id => !shown.has(id))
   const presetId = LAYOUT_PRESETS.find(p => JSON.stringify(p.columns) === JSON.stringify(cols))?.id
@@ -292,13 +311,21 @@ function LayoutTab({ prefs, onChange, team }: TabProps) {
       </fieldset>
       <div>
         <h3 style={{ fontSize: '1rem', marginBottom: '0.25rem' }}>{pages.length > 1 ? `Page ${page + 1} columns` : 'Columns'}</h3>
-        <p className="hint" style={{ marginBottom: '0.75rem' }}>Up to three columns. Widgets stack top to bottom; drag them by the handle, or use the arrow buttons.</p>
+        <p className="hint" style={{ marginBottom: '0.75rem' }}>Up to four columns. Widgets stack top to bottom; drag them by the handle, or use the arrow buttons. Make a column wider for a video or the rankings.</p>
         <div className="col-editor">
-          {[...cols, ...(cols.length < 3 ? [[] as WidgetId[]] : [])].map((col, ci) => (
+          {[...cols, ...(cols.length < MAX_COLUMNS ? [[] as WidgetId[]] : [])].map((col, ci) => (
             <div key={ci} className={`col-box ${dragging && dropAt?.ci === ci ? 'drop-target' : ''}`} role="group" aria-label={ci < cols.length ? `Column ${ci + 1}` : 'New column'}
               onDragOver={e => { if (!dragging) return; e.preventDefault(); if (e.target === e.currentTarget || !(e.target as HTMLElement).closest('.col-item')) setDropAt({ ci, wi: col.length }) }}
               onDrop={e => { e.preventDefault(); if (dragging && dropAt) moveTo(dragging, dropAt.ci, dropAt.wi); endDrag() }}>
               <h4>{ci < cols.length ? `Column ${ci + 1}` : 'New column'}</h4>
+              {ci < cols.length ? (
+                <div className="field col-width">
+                  <label htmlFor={`colw-${page}-${ci}`}>Width</label>
+                  <select id={`colw-${page}-${ci}`} value={widths[ci]} onChange={e => setWidth(ci, Number(e.target.value) as ColumnWidth)}>
+                    {COLUMN_WIDTHS.map(w => <option key={w} value={w}>{WIDTH_LABEL[w]}</option>)}
+                  </select>
+                </div>
+              ) : null}
               {col.map((id, wi) => (
                 <div key={id} className={`col-item ${dragging === id ? 'dragging' : ''} ${dragging && dragging !== id && dropAt?.ci === ci && dropAt.wi === wi ? 'drop-before' : ''}`}
                   draggable onDragStart={e => { e.dataTransfer.setData('text/plain', id); e.dataTransfer.effectAllowed = 'move'; setDragging(id) }}
@@ -323,6 +350,36 @@ function LayoutTab({ prefs, onChange, team }: TabProps) {
         </div>
         <p className="sr-only" role="status">{status}</p>
       </div>
+      <fieldset>
+        <legend>{pages.length > 1 ? `Widget sizes on page ${page + 1}` : 'Widget sizes'}</legend>
+        <p className="hint">Make a widget taller or more compact than the others in its column, change its text size, or give it your own heading.</p>
+        <div className="widget-opts">
+          {cols.flat().map(id => {
+            const o = prefs.widgetOpts[id] ?? {}
+            return (
+              <div key={id} className="widget-opt" role="group" aria-label={WIDGETS[id].title}>
+                <strong>{WIDGETS[id].title}</strong>
+                <div className="field">
+                  <label htmlFor={`wo-${id}-size`}>Height</label>
+                  <select id={`wo-${id}-size`} value={o.size ?? 'normal'} onChange={e => setOpts(id, { size: e.target.value as WidgetSize })}>
+                    <option value="compact">Compact</option><option value="normal">Normal</option><option value="tall">Tall</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor={`wo-${id}-text`}>Text</label>
+                  <select id={`wo-${id}-text`} value={o.text ?? 'm'} onChange={e => setOpts(id, { text: e.target.value as WidgetText })}>
+                    <option value="s">Smaller</option><option value="m">Normal</option><option value="l">Larger</option><option value="xl">Largest</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor={`wo-${id}-title`}>Heading</label>
+                  <input id={`wo-${id}-title`} type="text" maxLength={40} placeholder={WIDGETS[id].title} value={o.title ?? ''} onChange={e => setOpts(id, { title: e.target.value })} />
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </fieldset>
       {team == null ? <p className="notice">Widgets about your team need a team number (Team tab).</p> : null}
       <div>
         <h3 style={{ fontSize: '1rem', marginBottom: '0.5rem' }}>What each widget shows</h3>
@@ -400,6 +457,15 @@ function LookTab({ prefs, set }: TabProps) {
         hint="Header, buttons, links and a light tint on the background. Text stays readable whatever the colors. High contrast keeps its own black, white and yellow." />
       <Radio legend="Clock" name="clock" value={prefs.clock} onChange={v => set('clock', v)}
         options={[{ value: 'auto', label: 'Match device' }, { value: '12h', label: '12-hour' }, { value: '24h', label: '24-hour' }]} />
+      <fieldset>
+        <legend>Header and footer</legend>
+        <Toggle label="Show the clock" checked={prefs.showClock} onChange={v => set('showClock', v)} />
+        <Toggle label="Show what’s on the field" checked={prefs.showField} onChange={v => set('showField', v)}
+          hint="The next match on the field and how far behind the event is running." />
+        <Radio legend="Footer" name="footer" value={prefs.footer} onChange={v => set('footer', v)}
+          options={[{ value: 'full', label: 'Everything' }, { value: 'minimal', label: 'Page controls only' }, { value: 'hidden', label: 'Hidden' }]}
+          hint="Data sources always come back if one of them has a problem, so you know the data may be out of date." />
+      </fieldset>
     </>
   )
 }
@@ -935,5 +1001,162 @@ function RemoteTab({ prefs }: TabProps) {
         </>
       )}
     </>
+  )
+}
+
+// ── Video & photos ───────────────────────────────────────────────────────────
+
+function MediaTab({ prefs, set, team }: TabProps) {
+  const ids = { videos: useId(), links: useId() }
+  const [videos, setVideos] = useState(prefs.videos)
+  const parsed = parseVideoList(videos)
+  const [links, setLinks] = useState(prefs.slideLinks.map(l => (l.caption ? `${l.url} | ${l.caption}` : l.url)).join('\n'))
+  const [chimeMsg, setChimeMsg] = useState('')
+  const commitLinks = () => {
+    const rows = links.split('\n').map(r => r.trim()).filter(Boolean).map(r => {
+      const [url, ...cap] = r.split('|')
+      return { url: url.trim(), caption: cap.join('|').trim() }
+    })
+    set('slideLinks', rows)
+  }
+  const badLinks = links.split('\n').map(r => r.split('|')[0].trim()).filter(u => u && !isSafeImageUrl(u))
+
+  return (
+    <>
+      <h3>Video &amp; photos</h3>
+      <p>For the <strong>Video</strong>, <strong>Photos</strong> and <strong>Our sponsors</strong> widgets. Add them to a page in the Layout tab.</p>
+
+      <fieldset>
+        <legend>Video</legend>
+        <div className="field">
+          <label htmlFor={ids.videos}>YouTube links</label>
+          <textarea id={ids.videos} value={videos} placeholder={'https://www.youtube.com/watch?v=…\nhttps://www.youtube.com/playlist?list=…'}
+            onChange={e => setVideos(e.target.value)} onBlur={() => set('videos', videos)} aria-describedby={`${ids.videos}-h`} />
+          <p className="hint" id={`${ids.videos}-h`}>
+            One per line, or a single playlist link. They loop, muted; turn the sound on from the widget or the phone remote.
+            {parsed.playlist ? ' Playlist found.' : parsed.videos.length ? ` ${parsed.videos.length} video${parsed.videos.length > 1 ? 's' : ''} found.` : ''}
+          </p>
+          {parsed.rejected.length ? <p className="notice error" role="alert">Not a YouTube link: {parsed.rejected.slice(0, 3).join(', ')}</p> : null}
+        </div>
+        <Toggle label="Turn the video down when it’s time to queue" checked={prefs.videoDuck} onChange={v => set('videoDuck', v)}
+          hint="Drops to a fifth of the volume until your match is over, so nobody misses the call." />
+        <Toggle label="Play a chime when it’s time to queue" checked={prefs.queueChime} onChange={v => set('queueChime', v)}
+          hint="Works with or without a video. Browsers only allow sound after someone clicks the display once." />
+        <div className="row" style={{ alignItems: 'center' }}>
+          <button type="button" className="btn outline small" onClick={async () => setChimeMsg((await playChime()) ? 'Chime played.' : 'This browser blocked the sound. Click the display once, then try again.')}>Test the chime</button>
+          <span className="hint" role="status">{chimeMsg}</span>
+        </div>
+        <p className="hint">Music in the pit: keep it at a volume your neighbors are happy with, and check your event’s rules.</p>
+      </fieldset>
+
+      <MediaUploads team={team} kind="photo" />
+      <fieldset>
+        <legend>Photo links</legend>
+        <div className="field">
+          <label htmlFor={ids.links}>Image links (https), with an optional caption after a |</label>
+          <textarea id={ids.links} value={links} placeholder="https://example.com/team.jpg | Our team at States"
+            onChange={e => setLinks(e.target.value)} onBlur={commitLinks} aria-describedby={`${ids.links}-h`} />
+          <p className="hint" id={`${ids.links}-h`}>Linked photos also show on other screens through share links. Up to {MAX_SLIDE_LINKS}.</p>
+          {badLinks.length ? <p className="notice error" role="alert">These need to start with https://: {badLinks.slice(0, 3).join(', ')}</p> : null}
+        </div>
+      </fieldset>
+      <div className="grid-2">
+        <NumberField label="Show each photo (and each page of logos) for" suffix="seconds" value={prefs.slideSeconds} min={3} max={120} onChange={v => set('slideSeconds', v)} />
+        <Radio legend="Photos" name="fit" value={prefs.slideFit} onChange={v => set('slideFit', v)}
+          options={[{ value: 'cover', label: 'Fill the frame' }, { value: 'contain', label: 'Show whole photo' }]} />
+      </div>
+
+      <MediaUploads team={team} kind="sponsor" />
+    </>
+  )
+}
+
+function MediaUploads({ team, kind }: { team: number | null; kind: MediaKind }) {
+  const id = useId()
+  const [items, setItems] = useState<(MediaItem & { url: string })[]>([])
+  const [msg, setMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const label = kind === 'photo' ? 'Photos' : 'Sponsor logos'
+
+  useEffect(() => {
+    let urls: string[] = []
+    let stopped = false
+    const load = async () => {
+      const list = await listMedia(team, kind)
+      if (stopped) return
+      urls.forEach(u => URL.revokeObjectURL(u))
+      urls = list.map(i => URL.createObjectURL(i.data))
+      setItems(list.map((i, n) => ({ ...i, url: urls[n] })))
+    }
+    void load()
+    window.addEventListener(MEDIA_CHANGED, load)
+    return () => {
+      stopped = true
+      window.removeEventListener(MEDIA_CHANGED, load)
+      urls.forEach(u => URL.revokeObjectURL(u))
+    }
+  }, [team, kind])
+
+  const upload = async (files: FileList | null) => {
+    if (!files?.length) return
+    setBusy(true)
+    setMsg(null)
+    let added = 0
+    const failed: string[] = []
+    for (const f of Array.from(files).slice(0, MAX_MEDIA - items.length)) {
+      try {
+        const data = await shrinkMedia(f, kind === 'photo' ? 1920 : 800, kind === 'sponsor')
+        await saveMedia(team, { id: newMediaId(), kind, caption: kind === 'sponsor' ? f.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').slice(0, 80) : '', data, added: Date.now() + added })
+        added++
+      } catch {
+        failed.push(f.name)
+      }
+    }
+    setBusy(false)
+    mediaChanged()
+    setMsg(failed.length
+      ? { kind: 'error', text: `${added} added. These couldn’t be used: ${failed.slice(0, 3).join(', ')}. Use JPEG, PNG or WebP images under 20 MB.` }
+      : { kind: 'ok', text: `${added} added.` })
+  }
+  const update = async (item: MediaItem, caption: string) => {
+    await saveMedia(team, { id: item.id, kind: item.kind, caption: caption.slice(0, 80), data: item.data, added: item.added })
+    mediaChanged()
+  }
+  const remove = async (item: MediaItem) => {
+    await deleteMedia(team, item.id)
+    mediaChanged()
+    setMsg({ kind: 'ok', text: `Removed${item.caption ? ` “${item.caption}”` : ''}.` })
+  }
+
+  return (
+    <fieldset>
+      <legend>{label}</legend>
+      <div className="field">
+        <label htmlFor={id}>{kind === 'photo' ? 'Upload photos' : 'Upload logos'} (up to {MAX_MEDIA})</label>
+        <input id={id} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple disabled={busy || items.length >= MAX_MEDIA}
+          onChange={e => { void upload(e.target.files); e.target.value = '' }} aria-describedby={`${id}-h`} />
+        <p className="hint" id={`${id}-h`}>
+          {kind === 'photo' ? 'Scaled down and kept on this device only, like an uploaded CAD model.' : 'Logos keep transparent backgrounds and show on white tiles. The name under each logo is also what screen readers read.'}
+        </p>
+      </div>
+      <p role="status" className={msg?.kind === 'error' ? 'notice error' : 'hint'}>{busy ? 'Adding…' : msg?.text ?? ''}</p>
+      {items.length ? (
+        <ul className="media-list">
+          {items.map((it, n) => (
+            <li key={it.id}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={it.url} alt="" />
+              <div className="field">
+                <label htmlFor={`${id}-c${n}`}>{kind === 'photo' ? `Caption for photo ${n + 1}` : `Name of sponsor ${n + 1}`}</label>
+                <input id={`${id}-c${n}`} type="text" maxLength={80} defaultValue={it.caption} onBlur={e => { if (e.target.value !== it.caption) void update(it, e.target.value) }} />
+              </div>
+              <button type="button" className="btn ghost small" onClick={() => void remove(it)}>
+                Remove<span className="sr-only"> {kind === 'photo' ? `photo ${n + 1}` : `logo ${n + 1}`}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </fieldset>
   )
 }

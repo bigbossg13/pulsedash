@@ -7,7 +7,9 @@ import { applyNexus, nexusDelay, nexusOnField, type NexusEvent } from '@/lib/nex
 import { DEMO_CODE, DEMO_TEAM } from '@/lib/demo'
 import { estimateTiming, nextOnField, oprRanks, ordinal, queueStatus, resultFor, teamMatches } from '@/lib/derive'
 import { TEAM_THEME_VARS, teamThemeVars } from '@/lib/teamTheme'
-import { BRAND_ORANGE, pagesOf, decodePrefs, loadPrefs, readableInk, sanitizePrefs, savePrefs, type PitPrefs } from '@/lib/settings'
+import { BRAND_ORANGE, widthsOf, pagesOf, decodePrefs, loadPrefs, readableInk, sanitizePrefs, savePrefs, type PitPrefs } from '@/lib/settings'
+import { VIDEO_COMMAND, VIDEO_STATE, type VideoState } from '@/lib/remote'
+import { playChime } from '@/lib/chime'
 import { MESSAGE_KEY, REMOTE_CHANGED, loadRoom, relayBase, syncDisplay, type RemoteCommand, type RemoteState } from '@/lib/remote'
 import { currentSeason, formatClock, formatDuration, seasonLabel } from '@/lib/time'
 import type { EventSnapshot, SourceStatus } from '@/lib/types'
@@ -150,7 +152,7 @@ function Display({ season, code, team, demo }: { season: number; code: string; t
   const place = [snapshot.event?.venue, snapshot.event?.city, snapshot.event?.state].filter(Boolean).join(', ')
   const field = fieldStatus(snapshot, timing, now, timeZone, prefs)
   const nx = snapshot.nexus?.nowQueuing ? nexusField(snapshot.nexus) : null
-  const gridFor = (cols: number) => (cols === 3 ? '1.15fr 1fr 1fr' : cols === 2 ? '1.1fr 1fr' : '1fr')
+  const gridFor = (widths: number[]) => widths.map(w => `minmax(0, ${w}fr)`).join(' ')
   const pager = usePages(prefs, queue?.kind ?? null, settingsOpen)
 
   // Phone remote: a short message shown on the display, and the commands the phone can send.
@@ -171,11 +173,14 @@ function Display({ season, code, team, demo }: { season: number; code: string; t
       case 'refresh': return refreshNow()
       case 'message': return setRemoteMessage(c.text)
       case 'clear': return setRemoteMessage('')
+      case 'video': return void window.dispatchEvent(new CustomEvent(VIDEO_COMMAND, { detail: { action: c.action, value: c.value } }))
     }
   }
+  const videoState = useVideoState()
+  useQueueChime(prefs.queueChime, queue?.kind ?? null)
   const remote = useRemote(prefs.proxy, {
     name: team != null ? `${team} · ${title}` : title, event: eventName, page: pager.page + 1, pages: pager.pages.length,
-    paused: pager.paused, held: pager.held, theme: prefs.theme, textSize: prefs.textSize, message: remoteMessage,
+    paused: pager.paused, held: pager.held, theme: prefs.theme, textSize: prefs.textSize, message: remoteMessage, video: videoState,
   }, onRemote)
 
   useEffect(() => {
@@ -217,14 +222,14 @@ function Display({ season, code, team, demo }: { season: number; code: string; t
             <span>{team != null ? eventName : place || seasonLabel(season)}{team != null && place ? ` · ${place}` : ''}{demo ? ' · Demo data' : ''}</span>
           </div>
         </div>
-        <div className="d-field" role="group" aria-label="Field status">
+        {prefs.showField ? <div className="d-field" role="group" aria-label="Field status">
           <span className="k">{nx ? 'On field · Nexus' : field.k}</span>
           <span className="v">{nx ? nx.onField : field.v}</span>
           {nx ? <span className="s">Queuing {nx.queuing}{nx.delay ? ` · ${nx.delay}` : ''}</span> : field.s ? <span className="s">{field.s}</span> : null}
-        </div>
-        <time className="d-clock" dateTime={new Date(now).toISOString()} aria-label={`Time at the event: ${formatClock(now, timeZone, prefs.clock)}`}>
+        </div> : null}
+        {prefs.showClock ? <time className="d-clock" dateTime={new Date(now).toISOString()} aria-label={`Time at the event: ${formatClock(now, timeZone, prefs.clock)}`}>
           {formatClock(now, timeZone, prefs.clock)}
-        </time>
+        </time> : null}
         <div className="d-actions">
           <button type="button" className="icon-btn optional" onClick={refreshNow} aria-label="Refresh now" title="Refresh now"><RefreshIcon /></button>
           <button type="button" className="icon-btn optional" onClick={fullscreen.toggle} aria-pressed={fullscreen.active} aria-label="Full screen" title="Full screen">
@@ -254,7 +259,7 @@ function Display({ season, code, team, demo }: { season: number; code: string; t
         ) : (
           pager.pages.map((page, p) => (
             // Every page stays mounted so streams and 3D views don't restart on each turn.
-            <div className="d-columns" key={p} hidden={p !== pager.page} style={{ gridTemplateColumns: gridFor(page.length) } as CSSProperties}
+            <div className="d-columns" key={p} hidden={p !== pager.page} style={{ gridTemplateColumns: gridFor(widthsOf(prefs, p)) } as CSSProperties}
               aria-label={pager.pages.length > 1 ? `Page ${p + 1} of ${pager.pages.length}` : undefined} role={pager.pages.length > 1 ? 'group' : undefined}>
               {page.map((col, i) => (
                 <div className="d-col" key={i}>
@@ -266,9 +271,9 @@ function Display({ season, code, team, demo }: { season: number; code: string; t
         )}
       </main>
 
-      <footer className="d-footer">
-        {/* All sources fine: one quiet line. Any problem: every source, so it can be fixed. */}
-        {sourcesOk ? (
+      {prefs.footer !== 'hidden' || !sourcesOk ? <footer className="d-footer">
+        {/* All sources fine: one quiet line. Any problem: every source, so it can be fixed (even with the footer hidden). */}
+        {sourcesOk && prefs.footer !== 'full' ? null : sourcesOk ? (
           <div className="sources" aria-label="Data sources" title={sourceSummary}>
             <span className="src ok">Live data · updated {formatDuration(now - (newestUpdate ?? now))} ago</span>
             {remote.status === 'ok' ? <span className="src ok">Phone remote on</span> : null}
@@ -283,7 +288,7 @@ function Display({ season, code, team, demo }: { season: number; code: string; t
             {snapshot.provenance.matches ? <span>Schedule from {snapshot.provenance.matches === 'ftcEvents' ? 'FTC Events' : 'FTCScout'}</span> : null}
           </div>
         )}
-        {pager.pages.length > 1 ? (
+        {pager.pages.length > 1 && prefs.footer !== 'hidden' ? (
           <div className="pager" role="group" aria-label="Pages">
             <button type="button" className="btn ghost small" onClick={pager.prev} aria-label="Previous page">‹</button>
             <span className="num">Page {pager.page + 1} of {pager.pages.length}</span>
@@ -295,11 +300,11 @@ function Display({ season, code, team, demo }: { season: number; code: string; t
             )}
           </div>
         ) : null}
-        <span className="where">
+        {prefs.footer === 'full' ? <span className="where">
           <span>{code} · {seasonLabel(season)} season</span>
           {!demo ? <a href={`https://bigbossg13.github.io/pulsepoint/#season=${season}&event=${encodeURIComponent(code)}`} target="_blank" rel="noopener">On the map ↗</a> : null}
-        </span>
-      </footer>
+        </span> : null}
+      </footer> : null}
 
       <div className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</div>
       <div className="sr-only" aria-live="polite" aria-atomic="true">{nexusNews}</div>
@@ -601,4 +606,24 @@ function useRemote(proxy: string, state: RemoteState, onCommand: (c: RemoteComma
   }, [room, base])
 
   return { room, status }
+}
+
+/** What the Video widget reports, for the phone remote. */
+function useVideoState() {
+  const [state, setState] = useState<VideoState | null>(null)
+  useEffect(() => {
+    const on = (e: Event) => setState((e as CustomEvent<VideoState | null>).detail)
+    window.addEventListener(VIDEO_STATE, on)
+    return () => window.removeEventListener(VIDEO_STATE, on)
+  }, [])
+  return state
+}
+
+/** Plays a chime when it becomes time to queue. */
+function useQueueChime(enabled: boolean, kind: string | null) {
+  const prev = useRef(kind)
+  useEffect(() => {
+    if (enabled && kind === 'now' && prev.current != null && prev.current !== 'now') void playChime()
+    prev.current = kind
+  }, [enabled, kind])
 }

@@ -11,7 +11,7 @@ test('sanitizePrefs rejects unsafe or malformed values', () => {
     proxy: 'http://evil.example',
     refresh: 1,
     queueMinutes: 500,
-    columns: [['rankings', 'bogus', 'rankings'], [], ['next-match'], ['team-status'], ['upcoming']],
+    columns: [['rankings', 'bogus', 'rankings'], [], ['next-match'], ['team-status'], ['upcoming'], ['alliances']],
     watch: [1, 1, -4, 2.5, 'x', 99999],
     message: 'Hello\u0007 world',
   }, 123)
@@ -21,7 +21,7 @@ test('sanitizePrefs rejects unsafe or malformed values', () => {
   assert.equal(p.proxy, '')
   assert.equal(p.refresh, 15)
   assert.equal(p.queueMinutes, 60)
-  assert.deepEqual(p.columns, [['rankings'], ['next-match']])
+  assert.deepEqual(p.columns, [['rankings'], ['next-match'], ['team-status']])
   assert.deepEqual(p.watch, [1, 99999])
   assert.equal(p.message, 'Hello  world')
 })

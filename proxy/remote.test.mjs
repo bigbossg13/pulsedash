@@ -68,3 +68,10 @@ test('cleanCommand only allows the remote’s commands', () => {
   assert.deepEqual(cleanCommand({ cmd: 'message', text: '   ' }), { cmd: 'clear' })
   assert.equal(cleanCommand(null), null)
 })
+
+test('video commands from the phone are checked', () => {
+  assert.deepEqual(cleanCommand({ cmd: 'video', action: 'play', value: 3 }), { cmd: 'video', action: 'play' })
+  assert.deepEqual(cleanCommand({ cmd: 'video', action: 'volume', value: 42.4 }), { cmd: 'video', action: 'volume', value: 42 })
+  assert.equal(cleanCommand({ cmd: 'video', action: 'volume', value: 400 }), null)
+  assert.equal(cleanCommand({ cmd: 'video', action: 'seek' }), null)
+})

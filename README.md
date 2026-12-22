@@ -32,9 +32,12 @@ Each one is a widget you can move, add or remove:
 | Livestream | The event's YouTube or Twitch stream, muted (or a link you set) |
 | Playoffs | The playoff bracket: every series with alliance seeds, scores and winners, and which alliances are still in |
 | Scan me | Up to three QR codes: your website, socials, sponsors or donations |
+| Video | Your own YouTube videos or a playlist, looping: hype reel, robot reveal, music. Starts muted; turns itself down when it's time to queue. |
+| Photos | A slideshow of team photos with captions (uploaded and kept on the device, or https links that travel with share links) |
+| Our sponsors | A wall of sponsor logos with names, turning pages when they don't all fit |
 
-The header always shows the next match on the field, how far the event is
-running behind, and the time at the event.
+The header shows the next match on the field, how far the event is
+running behind, and the time at the event (each can be turned off).
 
 ## Data
 
@@ -59,9 +62,12 @@ cached on the device, so a reload on flaky venue Wi-Fi still shows something.
 Everything is under ⚙ **Settings** on the display and is saved per team on the
 device:
 
-- Layout: presets (pit overview, match focus, scouting, visitors, whole event) or arrange up to three columns of widgets (drag them, or use the arrow buttons).
+- Layout: presets (pit overview, match focus, scouting, visitors, whole event) or arrange up to four columns of widgets (drag them, or use the arrow buttons). Make any column wide or extra wide.
+- Widget sizes: make each widget compact, normal or tall, change its text size, or rename its heading.
+- **Video & photos**: YouTube links or a playlist for the Video widget, photo and sponsor logo uploads (scaled down and kept on the device), how long each photo shows, and an optional chime when it's time to queue.
+- Header and footer: hide the clock or the field status; show the whole footer, page controls only, or nothing (data sources still appear if one has a problem).
 - Pages: up to four pages that rotate on a timer (great for TVs). The display jumps to your Next match page and holds it while it's time to queue or you're on the field.
-- **Phone remote**: scan a QR code on the display to change pages, pause rotation, switch theme or text size, refresh, or put a short message on the screen ("Back in 5 minutes") from your phone. Needs the proxy.
+- **Phone remote**: scan a QR code on the display to change pages, pause rotation, switch theme or text size, refresh, or put a short message on the screen ("Back in 5 minutes") from your phone. With a Video widget on screen, the phone also gets play/pause, next video, sound on/off and volume. Needs the proxy.
 - Team color, logo, name, welcome message, pre-match checklist and teams to highlight.
 - Queue rules (minutes before the match and/or matches ahead), delay adjustment, refresh rate, OPR type.
 - **Share & backup**: a link that opens the same display and settings on another screen, or a settings file.
@@ -76,6 +82,7 @@ device:
 - Reduced motion (device setting or toggle) swaps scrolling for page flips; every moving list can be paused.
 - Keyboard and screen-reader friendly: skip link, headings per widget, labelled tables, a polite live region for queue calls, new results and rank changes.
 - Keeps the screen awake and hides an idle mouse pointer (both optional).
+- Videos start muted and duck while it's time to queue; photos need a caption or get a numbered description; sponsor names under each logo are what screen readers read.
 
 ## Hosting on GitHub Pages
 
