@@ -702,7 +702,7 @@ function Checklist({ ctx }: { ctx: DisplayCtx }) {
     setDone(next)
     try { localStorage.setItem(storageKey, JSON.stringify(next)) } catch { /* ignore */ }
   }
-  if (!items.length) return <Empty title="No checklist items"><span>Add items in Settings → Team.</span></Empty>
+  if (!items.length) return <Empty title="No checklist items"><span>Add items in Settings → Widget content.</span></Empty>
   const count = items.filter((_, i) => done[i]).length
   return (
     <div>
@@ -726,7 +726,7 @@ function Checklist({ ctx }: { ctx: DisplayCtx }) {
 function Message({ ctx }: { ctx: DisplayCtx }) {
   const message = ctx.prefs.message.trim()
   const { logo } = ctx.prefs
-  if (!message && !logo) return <Empty title="Add a welcome message"><span>Settings → Team lets you add a message and logo for visitors.</span></Empty>
+  if (!message && !logo) return <Empty title="Add a welcome message"><span>Add a message in Settings → Widget content, and a logo under Team.</span></Empty>
   return (
     <div className="message-card">
       {logo ? (
@@ -745,7 +745,7 @@ function Announcements({ ctx }: { ctx: DisplayCtx }) {
   if (!nexus) {
     return (
       <Empty title="No Nexus feed">
-        <span>Announcements and parts requests show here at events that use FTC Nexus. Add a Nexus API key in Settings → Data.</span>
+        <span>Announcements and parts requests show here at events that use FTC Nexus. Add a Nexus API key in Settings → Timing & data.</span>
       </Empty>
     )
   }
@@ -809,7 +809,7 @@ function Robot({ ctx }: { ctx: DisplayCtx }) {
   if (!source) {
     return (
       <Empty title="Show off your robot">
-        <span>Export your CAD as GLB, STL, OBJ or 3MF and add it in Settings → Robot.</span>
+        <span>Export your CAD as GLB, STL, OBJ or 3MF and add it in Settings → Widget content.</span>
       </Empty>
     )
   }
@@ -845,7 +845,7 @@ function Livestream({ ctx }: { ctx: DisplayCtx }) {
   if (!view) {
     return (
       <Empty title="No livestream for this event">
-        <span>When the event posts one it appears here. You can also paste a stream link in Settings → Team.</span>
+        <span>When the event posts one it appears here. You can also paste a stream link in Settings → Widget content.</span>
       </Empty>
     )
   }
@@ -938,7 +938,7 @@ export function QrCode({ text, size = 160, label }: { text: string; size?: numbe
 function QrCodes({ ctx }: { ctx: DisplayCtx }) {
   const items = ctx.prefs.qrCodes
   if (!items.length) {
-    return <Empty title="Add a QR code"><span>Settings → Team lets you add up to three: your website, socials or a donation page.</span></Empty>
+    return <Empty title="Add a QR code"><span>Add up to three in Settings → Widget content: your website, socials or a donation page.</span></Empty>
   }
   return (
     <ul className="qr-list">
@@ -1081,7 +1081,7 @@ function Video({ ctx }: { ctx: DisplayCtx }) {
   if (!key) {
     return (
       <Empty title="Add your videos">
-        <span>Paste YouTube links or a playlist in Settings → Media. They loop, muted until you turn the sound on.</span>
+        <span>Paste YouTube links or a playlist in Settings → Widget content. They loop, muted until you turn the sound on.</span>
       </Empty>
     )
   }
@@ -1150,7 +1150,7 @@ function Photos({ ctx }: { ctx: DisplayCtx }) {
   const { at, go } = useTicker(slides?.length ?? 0, ctx.prefs.slideSeconds, !paused)
   if (!slides) return null
   if (!slides.length) {
-    return <Empty title="Add your photos"><span>Upload team photos, or link to them, in Settings → Media.</span></Empty>
+    return <Empty title="Add your photos"><span>Upload team photos, or link to them, in Settings → Widget content.</span></Empty>
   }
   const s = slides[at]
   return (
@@ -1207,7 +1207,7 @@ function Sponsors({ ctx }: { ctx: DisplayCtx }) {
   const pages = logos ? Math.max(1, Math.ceil(logos.length / perPage)) : 1
   const { at } = useTicker(pages, ctx.prefs.slideSeconds, !paused)
   if (logos && !logos.length) {
-    return <Empty title="Thank your sponsors"><span>Upload sponsor logos in Settings → Media.</span></Empty>
+    return <Empty title="Thank your sponsors"><span>Upload sponsor logos in Settings → Widget content.</span></Empty>
   }
   const shown = (logos ?? []).slice(at * perPage, (at + 1) * perPage)
   // Fewer logos than spaces: use fewer, bigger tiles.

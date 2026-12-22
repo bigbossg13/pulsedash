@@ -45,8 +45,8 @@ running behind, and the time at the event (each can be turned off).
 | --- | --- |
 | [FTCScout API](https://ftcscout.org/api) | Schedule, results, rankings, event and season OPR, team names. Called directly from the browser. |
 | [FTC Events API](https://ftc-events.firstinspires.org/services/API) (official) | Schedule, results, official rankings and alliance selections, within seconds of being posted. Needs a key, so it goes through the small proxy in [`proxy/`](proxy/README.md). Optional. |
-| [FTCScout mirror](https://ftcscout.mmathijs.nl/api) (ftcscout.mmathijs.nl) | EPA (expected points added) for every team, at the event and for the season with world rank, and EPA match predictions (expected scores and win chance). No key needed. Polled once a minute, as the mirror asks. Settings → Data → Team rating switches between EPA (default) and OPR. |
-| [FTC Nexus API](https://ftc.nexus/en/api) | At events that run queuing on Nexus: live queue calls ("Now queuing", "On deck", "On field"), the queue crew's time estimates, announcements and parts requests. Optional: add your own key under Settings → Data (it stays on that device), or put one on the proxy for everyone. |
+| [FTCScout mirror](https://ftcscout.mmathijs.nl/api) (ftcscout.mmathijs.nl) | EPA (expected points added) for every team, at the event and for the season with world rank, and EPA match predictions (expected scores and win chance). No key needed. Polled once a minute, as the mirror asks. Settings → Timing & data → Team rating switches between EPA (default) and OPR. |
+| [FTC Nexus API](https://ftc.nexus/en/api) | At events that run queuing on Nexus: live queue calls ("Now queuing", "On deck", "On field"), the queue crew's time estimates, announcements and parts requests. Optional: add your own key under Settings → Timing & data (it stays on that device), or put one on the proxy for everyone. |
 
 When both are available the official schedule and rankings win if they're at
 least as far along as FTCScout (which syncs about once a minute); OPR always
@@ -64,7 +64,7 @@ device:
 
 - Layout: presets (pit overview, match focus, scouting, visitors, whole event) or arrange up to four columns of widgets (drag them, or use the arrow buttons). Make any column wide or extra wide.
 - Widget sizes: make each widget compact, normal or tall, change its text size, or rename its heading.
-- **Video & photos**: YouTube links or a playlist for the Video widget, photo and sponsor logo uploads (scaled down and kept on the device), how long each photo shows, and an optional chime when it's time to queue.
+- **Widget content**: everything a widget shows in one place (welcome message, checklist, video, photos, sponsors, robot, livestream, QR codes), each saying whether it's on the display with a one-click Add. YouTube links or a playlist for the Video widget, photo and sponsor logo uploads (scaled down and kept on the device), and how long each photo shows. An optional chime when it's time to queue is under Timing & data.
 - Header and footer: hide the clock or the field status; show the whole footer, page controls only, or nothing (data sources still appear if one has a problem).
 - Pages: up to four pages that rotate on a timer (great for TVs). The display jumps to your Next match page and holds it while it's time to queue or you're on the field.
 - **Phone remote**: scan a QR code on the display to change pages, pause rotation, switch theme or text size, refresh, or put a short message on the screen ("Back in 5 minutes") from your phone. With a Video widget on screen, the phone also gets play/pause, next video, sound on/off and volume. Needs the proxy.
