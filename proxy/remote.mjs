@@ -15,6 +15,7 @@ const RATE = { windowMs: 60_000, cmd: 60, sync: 40, view: 60 }
 
 const THEMES = ['auto', 'light', 'dark', 'contrast']
 const SIZES = ['m', 'l', 'xl', 'xxl']
+const VIDEO = ['play', 'pause', 'next', 'prev', 'mute', 'unmute', 'volume']
 
 /** Checks a phone command. Returns the cleaned command, or null if it isn't one. */
 export function cleanCommand(c) {
@@ -30,6 +31,10 @@ export function cleanCommand(c) {
       return THEMES.includes(c.value) ? { cmd: 'theme', value: c.value } : null
     case 'text':
       return SIZES.includes(c.value) ? { cmd: 'text', value: c.value } : null
+    case 'video':
+      if (!VIDEO.includes(c.action)) return null
+      if (c.action !== 'volume') return { cmd: 'video', action: c.action }
+      return Number.isFinite(c.value) && c.value >= 0 && c.value <= 100 ? { cmd: 'video', action: 'volume', value: Math.round(c.value) } : null
     case 'message': {
       if (typeof c.text !== 'string') return null
       // eslint-disable-next-line no-control-regex

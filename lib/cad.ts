@@ -2,6 +2,7 @@
 // Fusion, SolidWorks or Inventor and either upload it (kept on the device in
 // IndexedDB, since CAD files are far too big for localStorage) or link to it
 // (an https URL, which also travels in share links).
+import { idb } from './idb'
 
 export type CadFormat = 'glb' | 'gltf' | 'stl' | 'obj' | '3mf'
 
@@ -42,30 +43,7 @@ export interface StoredCad {
   data: Blob
 }
 
-const DB = 'pulsedash'
-const STORE = 'cad'
-
-function open(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB, 1)
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE)
-    req.onsuccess = () => resolve(req.result)
-    req.onerror = () => reject(req.error)
-  })
-}
-
-async function tx<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-  const db = await open()
-  try {
-    return await new Promise<T>((resolve, reject) => {
-      const req = run(db.transaction(STORE, mode).objectStore(STORE))
-      req.onsuccess = () => resolve(req.result)
-      req.onerror = () => reject(req.error)
-    })
-  } finally {
-    db.close()
-  }
-}
+const tx = <T,>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<T>) => idb<T>('cad', mode, run)
 
 export const cadKey = (team: number | null) => `team:${team ?? 'event'}`
 

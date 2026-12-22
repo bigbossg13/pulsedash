@@ -15,7 +15,10 @@ import { CAD_CHANGED, cadFormatOf, loadCad, type StoredCad } from '@/lib/cad'
 import { streamView } from '@/lib/stream'
 import { buildBracket, type BracketSide } from '@/lib/bracket'
 import { qrPath } from '@/lib/qr'
-import { BRAND_ORANGE } from '@/lib/settings'
+import { BRAND_ORANGE, WIDGET_TEXT_SCALE } from '@/lib/settings'
+import { parseVideoList } from '@/lib/video'
+import { MEDIA_CHANGED, listMedia, type MediaKind } from '@/lib/media'
+import { VIDEO_COMMAND, VIDEO_STATE, type VideoAction, type VideoState } from '@/lib/remote'
 import { DEMO_TEAM } from '@/lib/demo'
 import type { CadSource } from './RobotViewer'
 
@@ -31,6 +34,8 @@ export interface WidgetMeta {
   grow: number
   /** Long content that scrolls inside the widget. */
   scrolls?: boolean
+  /** Media (video, photos) that fills the height it is given. */
+  fills?: boolean
 }
 
 export const WIDGETS: Record<WidgetId, WidgetMeta> = {
@@ -45,7 +50,10 @@ export const WIDGETS: Record<WidgetId, WidgetMeta> = {
   checklist: { id: 'checklist', title: 'Pre-match checklist', description: 'Your own checklist. It resets for every match.', needsTeam: false, grow: 1, scrolls: true },
   announcements: { id: 'announcements', title: 'Announcements', description: 'Event announcements and parts requests from FTC Nexus.', needsTeam: false, grow: 1, scrolls: true },
   robot: { id: 'robot', title: 'Our robot', description: 'Your robot CAD in 3D, slowly turning. Drag to look around.', needsTeam: false, grow: 1.5 },
-  livestream: { id: 'livestream', title: 'Livestream', description: 'The event’s YouTube or Twitch stream, muted.', needsTeam: false, grow: 1.4 },
+  livestream: { id: 'livestream', title: 'Livestream', description: 'The event’s YouTube or Twitch stream, muted.', needsTeam: false, grow: 1.4, fills: true },
+  video: { id: 'video', title: 'Video', description: 'Your own YouTube videos or playlist, looping: hype videos, robot reveal, music. Starts muted.', needsTeam: false, grow: 1.4, fills: true },
+  slides: { id: 'slides', title: 'Photos', description: 'A slideshow of team photos with captions.', needsTeam: false, grow: 1.4, fills: true },
+  sponsors: { id: 'sponsors', title: 'Our sponsors', description: 'Sponsor logos on a wall, turning pages when there are many.', needsTeam: false, grow: 1, fills: true },
   bracket: { id: 'bracket', title: 'Playoffs', description: 'Playoff matches with alliance seeds, results and who’s still in.', needsTeam: false, grow: 1.4, scrolls: true },
   qr: { id: 'qr', title: 'Scan me', description: 'QR codes for your website, socials or donations.', needsTeam: false, grow: 1 },
   message: { id: 'message', title: 'Welcome', description: 'Your team message and logo for visitors.', needsTeam: false, grow: 1 },
@@ -53,13 +61,18 @@ export const WIDGETS: Record<WidgetId, WidgetMeta> = {
 
 export function Widget({ id, ctx }: { id: WidgetId; ctx: DisplayCtx }) {
   const meta = WIDGETS[id]
+  const opts = ctx.prefs.widgetOpts[id] ?? {}
   const headingId = useId()
   const [paused, setPaused] = useState(false)
   const autoScroll = id === 'rankings' || id === 'upcoming'
-  const title = id === 'message' && ctx.prefs.displayName.trim() ? ctx.prefs.displayName.trim() : meta.title
+  const title = opts.title?.trim() || (id === 'message' && ctx.prefs.displayName.trim() ? ctx.prefs.displayName.trim() : meta.title)
   const preview = id === 'match-preview' ? previewMatch(ctx) : null
+  const size = opts.size ?? 'normal'
+  const grow = meta.grow * (size === 'tall' ? 2 : size === 'compact' ? 0.5 : 1)
+  const zoom = WIDGET_TEXT_SCALE[opts.text ?? 'm']
   return (
-    <section className={`widget ${meta.scrolls ? 'scrolls' : ''}`} style={{ '--grow': meta.grow } as CSSProperties} aria-labelledby={headingId} data-widget={id}>
+    <section className={`widget ${meta.scrolls ? 'scrolls' : ''} ${meta.fills ? 'fills' : ''} size-${size}`}
+      style={{ '--grow': grow, ...(zoom !== 1 ? { zoom } : {}) } as CSSProperties} aria-labelledby={headingId} data-widget={id}>
       <div className="widget-head">
         <h2 id={headingId}>{title}</h2>
         {preview ? (
@@ -97,6 +110,9 @@ function WidgetContent({ id, ctx }: { id: WidgetId; ctx: DisplayCtx }) {
     case 'message': return <Message ctx={ctx} />
     case 'robot': return <Robot ctx={ctx} />
     case 'livestream': return <Livestream ctx={ctx} />
+    case 'video': return <Video ctx={ctx} />
+    case 'slides': return <Photos ctx={ctx} />
+    case 'sponsors': return <Sponsors ctx={ctx} />
     case 'bracket': return <Bracket ctx={ctx} />
     case 'qr': return <QrCodes ctx={ctx} />
     case 'announcements': return <Announcements ctx={ctx} />
@@ -213,9 +229,9 @@ function AutoScroll({ enabled, reduced, focusable, labelledBy, anchor = null, ch
       <div
         ref={ref}
         className={`widget-body ${below && (ref.current?.clientHeight ?? 0) > 112 ? 'has-more' : ''}`}
-        tabIndex={focusable ? 0 : undefined}
-        role={focusable ? 'group' : undefined}
-        aria-labelledby={focusable ? labelledBy : undefined}
+        tabIndex={focusable || below ? 0 : undefined}
+        role={focusable || below ? 'group' : undefined}
+        aria-labelledby={focusable || below ? labelledBy : undefined}
         onPointerEnter={() => { hold.current = true }}
         onPointerLeave={() => { hold.current = false }}
         onFocus={() => { hold.current = true }}
@@ -686,7 +702,7 @@ function Checklist({ ctx }: { ctx: DisplayCtx }) {
     setDone(next)
     try { localStorage.setItem(storageKey, JSON.stringify(next)) } catch { /* ignore */ }
   }
-  if (!items.length) return <Empty title="No checklist items"><span>Add items in Settings → Team.</span></Empty>
+  if (!items.length) return <Empty title="No checklist items"><span>Add items in Settings → Widget content.</span></Empty>
   const count = items.filter((_, i) => done[i]).length
   return (
     <div>
@@ -710,7 +726,7 @@ function Checklist({ ctx }: { ctx: DisplayCtx }) {
 function Message({ ctx }: { ctx: DisplayCtx }) {
   const message = ctx.prefs.message.trim()
   const { logo } = ctx.prefs
-  if (!message && !logo) return <Empty title="Add a welcome message"><span>Settings → Team lets you add a message and logo for visitors.</span></Empty>
+  if (!message && !logo) return <Empty title="Add a welcome message"><span>Add a message in Settings → Widget content, and a logo under Team.</span></Empty>
   return (
     <div className="message-card">
       {logo ? (
@@ -729,7 +745,7 @@ function Announcements({ ctx }: { ctx: DisplayCtx }) {
   if (!nexus) {
     return (
       <Empty title="No Nexus feed">
-        <span>Announcements and parts requests show here at events that use FTC Nexus. Add a Nexus API key in Settings → Data.</span>
+        <span>Announcements and parts requests show here at events that use FTC Nexus. Add a Nexus API key in Settings → Timing & data.</span>
       </Empty>
     )
   }
@@ -793,7 +809,7 @@ function Robot({ ctx }: { ctx: DisplayCtx }) {
   if (!source) {
     return (
       <Empty title="Show off your robot">
-        <span>Export your CAD as GLB, STL, OBJ or 3MF and add it in Settings → Robot.</span>
+        <span>Export your CAD as GLB, STL, OBJ or 3MF and add it in Settings → Widget content.</span>
       </Empty>
     )
   }
@@ -829,7 +845,7 @@ function Livestream({ ctx }: { ctx: DisplayCtx }) {
   if (!view) {
     return (
       <Empty title="No livestream for this event">
-        <span>When the event posts one it appears here. You can also paste a stream link in Settings → Team.</span>
+        <span>When the event posts one it appears here. You can also paste a stream link in Settings → Widget content.</span>
       </Empty>
     )
   }
@@ -922,7 +938,7 @@ export function QrCode({ text, size = 160, label }: { text: string; size?: numbe
 function QrCodes({ ctx }: { ctx: DisplayCtx }) {
   const items = ctx.prefs.qrCodes
   if (!items.length) {
-    return <Empty title="Add a QR code"><span>Settings → Team lets you add up to three: your website, socials or a donation page.</span></Empty>
+    return <Empty title="Add a QR code"><span>Add up to three in Settings → Widget content: your website, socials or a donation page.</span></Empty>
   }
   return (
     <ul className="qr-list">
@@ -934,5 +950,289 @@ function QrCodes({ ctx }: { ctx: DisplayCtx }) {
         </li>
       ))}
     </ul>
+  )
+}
+
+// ── Video (YouTube player) ───────────────────────────────────────────────────
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+type YTPlayer = any
+let ytApi: Promise<any> | null = null
+
+/** Loads YouTube's player API once. */
+function loadYouTube(): Promise<any> {
+  const w = window as any
+  if (w.YT?.Player) return Promise.resolve(w.YT)
+  ytApi ??= new Promise((resolve, reject) => {
+    const prev = w.onYouTubeIframeAPIReady
+    w.onYouTubeIframeAPIReady = () => {
+      prev?.()
+      resolve(w.YT)
+    }
+    const s = document.createElement('script')
+    s.src = 'https://www.youtube.com/iframe_api'
+    s.async = true
+    s.onerror = () => {
+      ytApi = null
+      reject(new Error('YouTube could not be reached'))
+    }
+    document.head.appendChild(s)
+  })
+  return ytApi
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
+function Video({ ctx }: { ctx: DisplayCtx }) {
+  const list = parseVideoList(ctx.prefs.videos)
+  const key = list.playlist ?? list.videos.join(',')
+  const host = useRef<HTMLDivElement>(null)
+  const player = useRef<YTPlayer>(null)
+  const [state, setState] = useState<VideoState>({ playing: false, muted: true, volume: 50, title: '' })
+  const [error, setError] = useState('')
+  const stateRef = useRef(state)
+  stateRef.current = state
+  const ducked = ctx.prefs.videoDuck && (ctx.queue?.kind === 'now' || ctx.queue?.kind === 'on-field')
+  const duckedRef = useRef(ducked)
+  duckedRef.current = ducked
+
+  // Create the player for this list.
+  useEffect(() => {
+    if (!key || !host.current) return
+    let stopped = false
+    const el = document.createElement('div')
+    host.current.replaceChildren(el)
+    setError('')
+    loadYouTube().then(YT => {
+      if (stopped) return
+      const vars: Record<string, string | number> = { autoplay: 1, mute: 1, playsinline: 1, rel: 0, loop: 1 }
+      if (list.playlist) Object.assign(vars, { listType: 'playlist', list: list.playlist })
+      else vars.playlist = list.videos.join(',')
+      player.current = new YT.Player(el, {
+        host: 'https://www.youtube-nocookie.com',
+        width: '100%',
+        height: '100%',
+        videoId: list.playlist ? undefined : list.videos[0],
+        playerVars: vars,
+        events: {
+          onReady: (e: { target: YTPlayer }) => {
+            const p = e.target
+            p.mute()
+            p.setVolume(duckedRef.current ? Math.round(stateRef.current.volume * 0.2) : stateRef.current.volume)
+            p.setLoop?.(true)
+            p.playVideo()
+            const frame = p.getIframe?.()
+            if (frame) frame.title = 'Team video (YouTube)'
+          },
+          onStateChange: (e: { data: number; target: YTPlayer }) => {
+            const p = e.target
+            setState(s => ({ ...s, playing: e.data === 1, muted: p.isMuted?.() ?? s.muted, title: p.getVideoData?.()?.title ?? s.title }))
+          },
+          onError: () => setError('One of the videos can’t be played here. Its owner may not allow embedding.'),
+        },
+      })
+    }).catch(() => { if (!stopped) setError('Couldn’t reach YouTube.') })
+    return () => {
+      stopped = true
+      try { player.current?.destroy() } catch { /* already gone */ }
+      player.current = null
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
+
+  // Turn it down while it's time to queue.
+  useEffect(() => {
+    const p = player.current
+    if (!p?.setVolume) return
+    p.setVolume(ducked ? Math.round(state.volume * 0.2) : state.volume)
+  }, [ducked, state.volume])
+
+  const act = (action: VideoAction, value?: number) => {
+    const p = player.current
+    if (!p) return
+    switch (action) {
+      case 'play': p.playVideo(); break
+      case 'pause': p.pauseVideo(); break
+      case 'next': p.nextVideo(); break
+      case 'prev': p.previousVideo(); break
+      case 'mute': p.mute(); setState(s => ({ ...s, muted: true })); break
+      case 'unmute': p.unMute(); setState(s => ({ ...s, muted: false })); break
+      case 'volume':
+        if (value != null) setState(s => ({ ...s, volume: Math.max(0, Math.min(100, Math.round(value))) }))
+        break
+    }
+  }
+  const actRef = useRef(act)
+  actRef.current = act
+
+  // Phone remote commands, and the state it shows.
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ action: VideoAction; value?: number }>).detail
+      actRef.current(d.action, d.value)
+    }
+    window.addEventListener(VIDEO_COMMAND, on)
+    return () => window.removeEventListener(VIDEO_COMMAND, on)
+  }, [])
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent(VIDEO_STATE, { detail: key ? state : null }))
+  }, [state, key])
+  useEffect(() => () => { window.dispatchEvent(new CustomEvent(VIDEO_STATE, { detail: null })) }, [])
+
+  if (!key) {
+    return (
+      <Empty title="Add your videos">
+        <span>Paste YouTube links or a playlist in Settings → Widget content. They loop, muted until you turn the sound on.</span>
+      </Empty>
+    )
+  }
+  return (
+    <div className="video">
+      <div className="video-frame" ref={host} />
+      {error ? <p className="notice error" role="alert">{error}</p> : null}
+      <div className="video-controls" role="group" aria-label="Video controls">
+        <button type="button" className="btn ghost small" onClick={() => act(state.playing ? 'pause' : 'play')}>
+          {state.playing ? <PauseIcon size={16} /> : <PlayIcon size={16} />}{state.playing ? 'Pause' : 'Play'}
+        </button>
+        {list.playlist || list.videos.length > 1 ? <button type="button" className="btn ghost small" onClick={() => act('next')}>Next video</button> : null}
+        <button type="button" className="btn ghost small" aria-pressed={!state.muted} onClick={() => act(state.muted ? 'unmute' : 'mute')}>
+          {state.muted ? 'Sound on' : 'Sound off'}
+        </button>
+        <span className="video-title muted" aria-live="off">{ducked && !state.muted ? 'Quieter while it’s time to queue · ' : ''}{state.title}</span>
+      </div>
+    </div>
+  )
+}
+
+// ── Photos and sponsors ──────────────────────────────────────────────────────
+
+interface Slide { src: string; caption: string }
+
+/** Uploaded images for `kind` (as object URLs) plus, for photos, the linked images. */
+function useSlides(ctx: DisplayCtx, kind: MediaKind): Slide[] | null {
+  const [uploaded, setUploaded] = useState<Slide[] | null>(null)
+  useEffect(() => {
+    let urls: string[] = []
+    let stopped = false
+    const load = async () => {
+      const items = await listMedia(ctx.team, kind)
+      if (stopped) return
+      urls.forEach(u => URL.revokeObjectURL(u))
+      urls = items.map(i => URL.createObjectURL(i.data))
+      setUploaded(items.map((i, n) => ({ src: urls[n], caption: i.caption })))
+    }
+    void load()
+    window.addEventListener(MEDIA_CHANGED, load)
+    return () => {
+      stopped = true
+      window.removeEventListener(MEDIA_CHANGED, load)
+      urls.forEach(u => URL.revokeObjectURL(u))
+    }
+  }, [ctx.team, kind])
+  if (!uploaded) return null
+  return kind === 'photo' ? [...uploaded, ...ctx.prefs.slideLinks.map(l => ({ src: l.url, caption: l.caption }))] : uploaded
+}
+
+/** Advances 0..count-1 every `seconds` while running. */
+function useTicker(count: number, seconds: number, running: boolean) {
+  const [i, setI] = useState(0)
+  const at = count ? i % count : 0
+  useEffect(() => {
+    if (!running || count < 2) return
+    const t = setTimeout(() => setI(n => (n + 1) % count), seconds * 1000)
+    return () => clearTimeout(t)
+  }, [running, count, seconds, at])
+  return { at, go: (n: number) => setI(((n % count) + count) % count) }
+}
+
+function Photos({ ctx }: { ctx: DisplayCtx }) {
+  const slides = useSlides(ctx, 'photo')
+  const [paused, setPaused] = useState(false)
+  const { at, go } = useTicker(slides?.length ?? 0, ctx.prefs.slideSeconds, !paused)
+  if (!slides) return null
+  if (!slides.length) {
+    return <Empty title="Add your photos"><span>Upload team photos, or link to them, in Settings → Widget content.</span></Empty>
+  }
+  const s = slides[at]
+  return (
+    <div className="slides">
+      <figure className={`slide fit-${ctx.prefs.slideFit}`}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img key={s.src} src={s.src} alt={s.caption || `Team photo ${at + 1}`} className={ctx.reducedMotion ? '' : 'fade-in'} />
+        {s.caption ? <figcaption>{s.caption}</figcaption> : null}
+      </figure>
+      {slides.length > 1 ? (
+        <div className="slide-controls" role="group" aria-label="Slideshow">
+          <button type="button" className="btn ghost small" onClick={() => go(at - 1)} aria-label="Previous photo">‹</button>
+          <span className="num">{at + 1} / {slides.length}</span>
+          <button type="button" className="btn ghost small" onClick={() => go(at + 1)} aria-label="Next photo">›</button>
+          <button type="button" className="btn ghost small" aria-pressed={paused} onClick={() => setPaused(p => !p)}>
+            {paused ? <PlayIcon size={16} /> : <PauseIcon size={16} />}{paused ? 'Play' : 'Pause'}
+          </button>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+/** How many logo tiles fit the wall: columns and rows from its size (min tile about 8.5rem × 5.5rem). */
+function useLogoGrid(present: boolean) {
+  const ref = useRef<HTMLUListElement>(null)
+  const [grid, setGrid] = useState({ cols: 2, rows: 2 })
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const measure = () => {
+      const rem = parseFloat(getComputedStyle(el).fontSize) || 16
+      const r = el.getBoundingClientRect()
+      const zoom = r.width / (el.offsetWidth || r.width) || 1
+      const w = el.offsetWidth || r.width / zoom
+      const h = el.offsetHeight || r.height / zoom
+      const cols = Math.max(1, Math.min(4, Math.floor((w + 0.625 * rem) / (8.5 * rem + 0.625 * rem))))
+      const rows = Math.max(1, Math.min(4, Math.floor((h + 0.625 * rem) / (5.5 * rem + 0.625 * rem))))
+      setGrid(g => (g.cols === cols && g.rows === rows ? g : { cols, rows }))
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [present])
+  return { ref, ...grid }
+}
+
+function Sponsors({ ctx }: { ctx: DisplayCtx }) {
+  const logos = useSlides(ctx, 'sponsor')
+  const [paused, setPaused] = useState(false)
+  const { ref, cols, rows } = useLogoGrid(!!logos?.length)
+  const perPage = cols * rows
+  const pages = logos ? Math.max(1, Math.ceil(logos.length / perPage)) : 1
+  const { at } = useTicker(pages, ctx.prefs.slideSeconds, !paused)
+  if (logos && !logos.length) {
+    return <Empty title="Thank your sponsors"><span>Upload sponsor logos in Settings → Widget content.</span></Empty>
+  }
+  const shown = (logos ?? []).slice(at * perPage, (at + 1) * perPage)
+  // Fewer logos than spaces: use fewer, bigger tiles.
+  const c = Math.min(cols, Math.max(1, shown.length))
+  const r = Math.min(rows, Math.max(1, Math.ceil(shown.length / c)))
+  return (
+    <div className="sponsors">
+      <ul ref={ref} className="logo-wall" style={{ gridTemplateColumns: `repeat(${c}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${r}, minmax(0, 1fr))` }}>
+        {shown.map((l, i) => (
+          <li key={l.src}>
+            {/* The visible name below is the logo's name for screen readers too. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={l.src} alt={l.caption ? '' : `Sponsor ${at * perPage + i + 1}`} />
+            {l.caption ? <span>{l.caption}</span> : null}
+          </li>
+        ))}
+      </ul>
+      {pages > 1 ? (
+        <div className="slide-controls">
+          <span className="num">Page {at + 1} of {pages}</span>
+          <button type="button" className="btn ghost small" aria-pressed={paused} onClick={() => setPaused(p => !p)}>
+            {paused ? <PlayIcon size={16} /> : <PauseIcon size={16} />}{paused ? 'Play' : 'Pause'}
+          </button>
+        </div>
+      ) : null}
+    </div>
   )
 }

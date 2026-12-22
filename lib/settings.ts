@@ -9,6 +9,7 @@ import { MAX_QR, isSafeQrUrl, type QrItem } from './qr'
 export const WIDGET_IDS = [
   'next-match', 'team-status', 'match-preview', 'our-schedule', 'last-result',
   'rankings', 'upcoming', 'alliances', 'checklist', 'message', 'announcements', 'robot', 'livestream', 'bracket', 'qr',
+  'video', 'slides', 'sponsors',
 ] as const
 export type WidgetId = (typeof WIDGET_IDS)[number]
 
@@ -17,6 +18,26 @@ export type TextSize = 'm' | 'l' | 'xl' | 'xxl'
 export type FontChoice = 'brand' | 'readable'
 export type MotionPref = 'auto' | 'reduce'
 export type Clock = 'auto' | '12h' | '24h'
+/** Height of a widget compared to the others in its column. */
+export type WidgetSize = 'compact' | 'normal' | 'tall'
+/** Text size of one widget, on top of the display's text size. */
+export type WidgetText = 's' | 'm' | 'l' | 'xl'
+export interface WidgetOpts {
+  size?: WidgetSize
+  text?: WidgetText
+  /** Replaces the widget's heading. */
+  title?: string
+}
+/** Column width: 1 = normal, 1.5 = wide, 2 = extra wide. */
+export const COLUMN_WIDTHS = [1, 1.5, 2] as const
+export type ColumnWidth = (typeof COLUMN_WIDTHS)[number]
+export const MAX_COLUMNS = 4
+export const WIDGET_TEXT_SCALE: Record<WidgetText, number> = { s: 0.85, m: 1, l: 1.2, xl: 1.4 }
+export interface SlideLink {
+  url: string
+  caption: string
+}
+export const MAX_SLIDE_LINKS = 20
 
 export interface PitPrefs {
   v: 1
@@ -24,6 +45,27 @@ export interface PitPrefs {
   columns: WidgetId[][]
   /** Pages 2–4, each laid out like `columns`. With any, the display rotates between pages. */
   morePages: WidgetId[][][]
+  /** Column widths for each page (same order as the pages), 1 when missing. */
+  colWidths: ColumnWidth[][]
+  /** Per-widget height, text size and heading. */
+  widgetOpts: Partial<Record<WidgetId, WidgetOpts>>
+  /** Show the clock, the field status and the team block in the header. */
+  showClock: boolean
+  showField: boolean
+  /** Footer: data sources and pager ('full'), pager only ('minimal'), or nothing ('hidden'). */
+  footer: 'full' | 'minimal' | 'hidden'
+  /** YouTube videos and playlists for the Video widget, one link per line. */
+  videos: string
+  /** Turn the video down while it's time to queue or the team is on the field. */
+  videoDuck: boolean
+  /** Play a chime when it's time to queue. */
+  queueChime: boolean
+  /** Seconds per photo in the Photos widget and per page of logos in Sponsors. */
+  slideSeconds: number
+  /** Image links (https) for the Photos widget, so they can be shared. */
+  slideLinks: SlideLink[]
+  /** Fill the frame (crop) or fit the whole photo. */
+  slideFit: 'cover' | 'contain'
   /** Seconds each page stays up when rotating. */
   rotateSeconds: number
   /** Go to the page with "Next match" and hold it while it's time to queue or on the field. */
@@ -118,6 +160,17 @@ export const DEFAULT_PREFS: PitPrefs = {
   v: 1,
   columns: LAYOUT_PRESETS[0].columns,
   morePages: [],
+  colWidths: [],
+  widgetOpts: {},
+  showClock: true,
+  showField: true,
+  footer: 'full',
+  videos: '',
+  videoDuck: true,
+  queueChime: false,
+  slideSeconds: 8,
+  slideLinks: [],
+  slideFit: 'cover',
   rotateSeconds: 20,
   queueJump: true,
   theme: 'auto',
@@ -193,10 +246,42 @@ export function pagesOf(prefs: Pick<PitPrefs, 'columns' | 'morePages'>): WidgetI
   return [prefs.columns, ...prefs.morePages]
 }
 
+/** Widths of one page's columns, one per column. */
+export function widthsOf(prefs: Pick<PitPrefs, 'columns' | 'morePages' | 'colWidths'>, page: number): ColumnWidth[] {
+  const cols = pagesOf(prefs)[page] ?? []
+  return cols.map((_, i) => prefs.colWidths[page]?.[i] ?? 1)
+}
+
+export function isSafeImageUrl(v: string): boolean {
+  try {
+    return new URL(v).protocol === 'https:' && v.length <= 500
+  } catch {
+    return false
+  }
+}
+
+function sanitizeWidgetOpts(v: unknown): Partial<Record<WidgetId, WidgetOpts>> {
+  const out: Partial<Record<WidgetId, WidgetOpts>> = {}
+  if (!v || typeof v !== 'object') return out
+  for (const [id, o] of Object.entries(v as Record<string, unknown>)) {
+    if (!(WIDGET_IDS as readonly string[]).includes(id) || !o || typeof o !== 'object') continue
+    const r = o as Record<string, unknown>
+    const opts: WidgetOpts = {}
+    const size = oneOf(r.size, ['compact', 'normal', 'tall'], 'normal')
+    const t = oneOf(r.text, ['s', 'm', 'l', 'xl'], 'm')
+    const title = text(r.title, 40)
+    if (size !== 'normal') opts.size = size
+    if (t !== 'm') opts.text = t
+    if (title.trim()) opts.title = title
+    if (Object.keys(opts).length) out[id as WidgetId] = opts
+  }
+  return out
+}
+
 export function sanitizeColumns(v: unknown): WidgetId[][] | null {
   if (!Array.isArray(v)) return null
   const seen = new Set<WidgetId>()
-  const cols = v.slice(0, 3).map(col =>
+  const cols = v.slice(0, MAX_COLUMNS).map(col =>
     (Array.isArray(col) ? col : []).filter((id): id is WidgetId => {
       if (!(WIDGET_IDS as readonly unknown[]).includes(id) || seen.has(id as WidgetId)) return false
       seen.add(id as WidgetId)
@@ -220,6 +305,24 @@ export function sanitizePrefs(input: unknown, team: number | null = null): PitPr
     morePages: Array.isArray(p.morePages)
       ? p.morePages.slice(0, MAX_PAGES - 1).map(sanitizeColumns).filter((c): c is WidgetId[][] => c != null)
       : d.morePages,
+    colWidths: Array.isArray(p.colWidths)
+      ? p.colWidths.slice(0, MAX_PAGES).map(ws => (Array.isArray(ws) ? ws.slice(0, MAX_COLUMNS) : []).map(w => (COLUMN_WIDTHS as readonly unknown[]).includes(w) ? (w as ColumnWidth) : 1))
+      : d.colWidths,
+    widgetOpts: sanitizeWidgetOpts(p.widgetOpts),
+    showClock: bool(p.showClock, d.showClock),
+    showField: bool(p.showField, d.showField),
+    footer: oneOf(p.footer, ['full', 'minimal', 'hidden'], d.footer),
+    videos: text(p.videos, 2000, true),
+    videoDuck: bool(p.videoDuck, d.videoDuck),
+    queueChime: bool(p.queueChime, d.queueChime),
+    slideSeconds: clampInt(p.slideSeconds, 3, 120, d.slideSeconds),
+    slideLinks: Array.isArray(p.slideLinks)
+      ? p.slideLinks
+        .filter((s): s is SlideLink => !!s && typeof s === 'object' && typeof (s as SlideLink).url === 'string' && isSafeImageUrl((s as SlideLink).url.trim()))
+        .map(s => ({ url: s.url.trim(), caption: text(s.caption, 80).trim() }))
+        .slice(0, MAX_SLIDE_LINKS)
+      : d.slideLinks,
+    slideFit: oneOf(p.slideFit, ['cover', 'contain'], d.slideFit),
     rotateSeconds: clampInt(p.rotateSeconds, 5, 600, d.rotateSeconds),
     queueJump: bool(p.queueJump, d.queueJump),
     theme: oneOf(p.theme, ['auto', 'light', 'dark', 'contrast'], d.theme),

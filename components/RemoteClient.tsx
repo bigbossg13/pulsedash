@@ -137,6 +137,15 @@ function Controls({ room, base, onUnpair }: { room: string; base: string; onUnpa
         if (cmd.cmd === 'message') s.message = cmd.text
         if (cmd.cmd === 'clear') s.message = ''
         if (cmd.cmd === 'page') s.page = cmd.n
+        if (cmd.cmd === 'video' && s.video) {
+          const v = { ...s.video }
+          if (cmd.action === 'play') v.playing = true
+          if (cmd.action === 'pause') v.playing = false
+          if (cmd.action === 'mute') v.muted = true
+          if (cmd.action === 'unmute') v.muted = false
+          if (cmd.action === 'volume' && cmd.value != null) v.volume = cmd.value
+          s.video = v
+        }
         setView({ ...view, state: s })
       }
     } catch (e) {
@@ -188,6 +197,31 @@ function Controls({ room, base, onUnpair }: { room: string; base: string; onUnpa
           {s?.paused ? 'Resume rotating' : 'Pause rotating'}
         </button>
       </section>
+
+      {s?.video ? (
+        <section className="remote-card" aria-label="Video">
+          <h2>Video</h2>
+          {s.video.title ? <p className="hint" style={{ margin: 0 }}>Now: {s.video.title}</p> : null}
+          <div className="remote-grid two">
+            <button type="button" className="btn outline big" disabled={busy}
+              onClick={() => send({ cmd: 'video', action: s.video!.playing ? 'pause' : 'play' }, s.video!.playing ? 'Pause sent.' : 'Play sent.')}>
+              {s.video.playing ? 'Pause' : 'Play'}
+            </button>
+            <button type="button" className="btn outline big" disabled={busy} onClick={() => send({ cmd: 'video', action: 'next' }, 'Next video sent.')}>Next video</button>
+          </div>
+          <button type="button" className="btn ghost big" disabled={busy}
+            onClick={() => send({ cmd: 'video', action: s.video!.muted ? 'unmute' : 'mute' }, s.video!.muted ? 'Sound on sent.' : 'Sound off sent.')}>
+            {s.video.muted ? 'Turn sound on' : 'Turn sound off'}
+          </button>
+          <div className="remote-grid two" role="group" aria-label={`Volume, now ${s.video.volume}%`}>
+            <button type="button" className="btn ghost big" disabled={busy || s.video.volume <= 0}
+              onClick={() => send({ cmd: 'video', action: 'volume', value: Math.max(0, s.video!.volume - 10) }, 'Quieter sent.')}>Quieter</button>
+            <button type="button" className="btn ghost big" disabled={busy || s.video.volume >= 100}
+              onClick={() => send({ cmd: 'video', action: 'volume', value: Math.min(100, s.video!.volume + 10) }, 'Louder sent.')}>Louder</button>
+          </div>
+          <p className="hint" style={{ margin: 0 }}>Volume {s.video.volume}%. If the sound won’t come on, click the display once: browsers block sound until someone does.</p>
+        </section>
+      ) : null}
 
       <section className="remote-card" aria-labelledby={msgId}>
         <h2 id={msgId}>Message on screen</h2>

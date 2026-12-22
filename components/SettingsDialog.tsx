@@ -2,12 +2,16 @@
 // Settings for one team's display. Every change applies immediately (so the
 // display behind the dialog previews it) and is saved on this device.
 import Link from 'next/link'
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import {
   BRAND_ORANGE, LAYOUT_PRESETS, MAX_LOGO_BYTES, WIDGET_IDS, defaultPrefs, encodePrefs, isSafeLogo, isSafeProxy,
   MAX_PAGES, pagesOf, parseHex, sanitizeColumns, sanitizePrefs, type PitPrefs, type WidgetId,
+  COLUMN_WIDTHS, MAX_COLUMNS, MAX_SLIDE_LINKS, isSafeImageUrl, widthsOf, type ColumnWidth, type WidgetOpts, type WidgetSize, type WidgetText,
 } from '@/lib/settings'
 import { DEFAULT_PROXY } from '@/lib/ftcevents'
+import { parseVideoList } from '@/lib/video'
+import { playChime } from '@/lib/chime'
+import { MAX_MEDIA, MEDIA_CHANGED, deleteMedia, listMedia, mediaChanged, newMediaId, saveMedia, shrinkImage as shrinkMedia, type MediaItem, type MediaKind } from '@/lib/media'
 import { MAX_QR, isSafeQrUrl, type QrItem } from '@/lib/qr'
 import { REMOTE_CHANGED, formatRoom, loadRoom, newRoomCode, pairingUrl, relayBase, saveRoom } from '@/lib/remote'
 import { QrCode } from './widgets'
@@ -17,16 +21,17 @@ import { WIDGETS } from './widgets'
 import { ArrowIcon, TrashIcon } from './icons'
 
 const TABS = [
-  { id: 'layout', label: 'Layout' },
-  { id: 'look', label: 'Look & accessibility' },
-  { id: 'team', label: 'Team' },
-  { id: 'robot', label: 'Robot' },
-  { id: 'timing', label: 'Match timing' },
-  { id: 'data', label: 'Data & screen' },
-  { id: 'remote', label: 'Phone remote' },
-  { id: 'share', label: 'Share & backup' },
+  { id: 'team', label: 'Team', desc: 'Number, name, logo, colors' },
+  { id: 'layout', label: 'Layout', desc: 'Pages, columns, widgets' },
+  { id: 'content', label: 'Widget content', desc: 'Video, photos, robot, QR…' },
+  { id: 'look', label: 'Readability', desc: 'Theme, text size, motion' },
+  { id: 'timing', label: 'Timing & data', desc: 'Queue alerts, ratings' },
+  { id: 'remote', label: 'Phone remote', desc: 'Control it from a phone' },
+  { id: 'share', label: 'Share & backup', desc: 'Other screens, backups' },
 ] as const
 type TabId = (typeof TABS)[number]['id']
+
+const WIDTH_LABEL: Record<ColumnWidth, string> = { 1: 'Normal', 1.5: 'Wide', 2: 'Extra wide' }
 
 const TEAM_COLORS = ['#ff9b25', '#c62828', '#1d5fd1', '#2e7d32', '#6a1b9a', '#00838f', '#f9a825', '#37474f', '#d81b60', '#000000']
 
@@ -47,7 +52,7 @@ export interface SettingsProps {
 export default function SettingsDialog(props: SettingsProps) {
   const { open, onClose, prefs, onChange, team } = props
   const ref = useRef<HTMLDialogElement>(null)
-  const [tab, setTab] = useState<TabId>('layout')
+  const [tab, setTab] = useState<TabId>('team')
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({})
   const baseId = useId()
 
@@ -95,22 +100,23 @@ export default function SettingsDialog(props: SettingsProps) {
                 aria-selected={tab === t.id}
                 aria-controls={`${baseId}-panel`}
                 tabIndex={tab === t.id ? 0 : -1}
+                aria-describedby={`${baseId}-desc-${t.id}`}
                 onClick={() => setTab(t.id)}
                 onKeyDown={e => onTabKey(e, i)}
               >
-                {t.label}
+                <span className="tab-label">{t.label}</span>
+                <span className="tab-desc" id={`${baseId}-desc-${t.id}`} aria-hidden>{t.desc}</span>
               </button>
             ))}
           </div>
         </div>
         <div className="settings-body">
           <div className="settings-panel" role="tabpanel" id={`${baseId}-panel`} aria-labelledby={`${baseId}-tab-${tab}`} tabIndex={0}>
-            {tab === 'layout' && <LayoutTab {...props} set={set} />}
-            {tab === 'look' && <LookTab {...props} set={set} />}
             {tab === 'team' && <TeamTab {...props} set={set} />}
-            {tab === 'robot' && <RobotTab {...props} set={set} />}
+            {tab === 'layout' && <LayoutTab {...props} set={set} />}
+            {tab === 'content' && <ContentTab {...props} set={set} />}
+            {tab === 'look' && <LookTab {...props} set={set} />}
             {tab === 'timing' && <TimingTab {...props} set={set} />}
-            {tab === 'data' && <DataTab {...props} set={set} />}
             {tab === 'remote' && <RemoteTab {...props} set={set} />}
             {tab === 'share' && <ShareTab {...props} />}
           </div>
@@ -187,10 +193,21 @@ function LayoutTab({ prefs, onChange, team }: TabProps) {
   }
   const removePage = () => {
     if (page === 0) return
-    onChange(sanitizePrefs({ ...prefs, morePages: prefs.morePages.filter((_, i) => i !== page - 1) }, team))
+    onChange(sanitizePrefs({ ...prefs, morePages: prefs.morePages.filter((_, i) => i !== page - 1), colWidths: prefs.colWidths.filter((_, i) => i !== page) }, team))
     setPageIdx(page - 1)
     setStatus(`Page ${page + 1} removed.`)
   }
+  const widths = widthsOf(prefs, page)
+  const setWidth = (ci: number, w: ColumnWidth) => {
+    const all = pages.map((_, i) => [...(prefs.colWidths[i] ?? [])])
+    const mine = widthsOf(prefs, page)
+    mine[ci] = w
+    all[page] = mine
+    onChange(sanitizePrefs({ ...prefs, colWidths: all }, team))
+    setStatus(`Column ${ci + 1} is now ${WIDTH_LABEL[w].toLowerCase()}.`)
+  }
+  const setOpts = (id: WidgetId, patch: WidgetOpts) =>
+    onChange(sanitizePrefs({ ...prefs, widgetOpts: { ...prefs.widgetOpts, [id]: { ...prefs.widgetOpts[id], ...patch } } }, team))
   const shown = new Set(cols.flat())
   const hidden = WIDGET_IDS.filter(id => !shown.has(id))
   const presetId = LAYOUT_PRESETS.find(p => JSON.stringify(p.columns) === JSON.stringify(cols))?.id
@@ -292,13 +309,21 @@ function LayoutTab({ prefs, onChange, team }: TabProps) {
       </fieldset>
       <div>
         <h3 style={{ fontSize: '1rem', marginBottom: '0.25rem' }}>{pages.length > 1 ? `Page ${page + 1} columns` : 'Columns'}</h3>
-        <p className="hint" style={{ marginBottom: '0.75rem' }}>Up to three columns. Widgets stack top to bottom; drag them by the handle, or use the arrow buttons.</p>
+        <p className="hint" style={{ marginBottom: '0.75rem' }}>Up to four columns. Widgets stack top to bottom; drag them by the handle, or use the arrow buttons. Make a column wider for a video or the rankings.</p>
         <div className="col-editor">
-          {[...cols, ...(cols.length < 3 ? [[] as WidgetId[]] : [])].map((col, ci) => (
+          {[...cols, ...(cols.length < MAX_COLUMNS ? [[] as WidgetId[]] : [])].map((col, ci) => (
             <div key={ci} className={`col-box ${dragging && dropAt?.ci === ci ? 'drop-target' : ''}`} role="group" aria-label={ci < cols.length ? `Column ${ci + 1}` : 'New column'}
               onDragOver={e => { if (!dragging) return; e.preventDefault(); if (e.target === e.currentTarget || !(e.target as HTMLElement).closest('.col-item')) setDropAt({ ci, wi: col.length }) }}
               onDrop={e => { e.preventDefault(); if (dragging && dropAt) moveTo(dragging, dropAt.ci, dropAt.wi); endDrag() }}>
               <h4>{ci < cols.length ? `Column ${ci + 1}` : 'New column'}</h4>
+              {ci < cols.length ? (
+                <div className="field col-width">
+                  <label htmlFor={`colw-${page}-${ci}`}>Width</label>
+                  <select id={`colw-${page}-${ci}`} value={widths[ci]} onChange={e => setWidth(ci, Number(e.target.value) as ColumnWidth)}>
+                    {COLUMN_WIDTHS.map(w => <option key={w} value={w}>{WIDTH_LABEL[w]}</option>)}
+                  </select>
+                </div>
+              ) : null}
               {col.map((id, wi) => (
                 <div key={id} className={`col-item ${dragging === id ? 'dragging' : ''} ${dragging && dragging !== id && dropAt?.ci === ci && dropAt.wi === wi ? 'drop-before' : ''}`}
                   draggable onDragStart={e => { e.dataTransfer.setData('text/plain', id); e.dataTransfer.effectAllowed = 'move'; setDragging(id) }}
@@ -323,9 +348,42 @@ function LayoutTab({ prefs, onChange, team }: TabProps) {
         </div>
         <p className="sr-only" role="status">{status}</p>
       </div>
+      <details className="section">
+        <summary>{pages.length > 1 ? `Widget sizes, text and headings on page ${page + 1}` : 'Widget sizes, text and headings'}</summary>
+        <div className="section-body">
+        <p className="hint">Make a widget taller or more compact than the others in its column, change its text size, or give it your own heading.</p>
+        <div className="widget-opts">
+          {cols.flat().map(id => {
+            const o = prefs.widgetOpts[id] ?? {}
+            return (
+              <div key={id} className="widget-opt" role="group" aria-label={WIDGETS[id].title}>
+                <strong>{WIDGETS[id].title}</strong>
+                <div className="field">
+                  <label htmlFor={`wo-${id}-size`}>Height</label>
+                  <select id={`wo-${id}-size`} value={o.size ?? 'normal'} onChange={e => setOpts(id, { size: e.target.value as WidgetSize })}>
+                    <option value="compact">Compact</option><option value="normal">Normal</option><option value="tall">Tall</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor={`wo-${id}-text`}>Text</label>
+                  <select id={`wo-${id}-text`} value={o.text ?? 'm'} onChange={e => setOpts(id, { text: e.target.value as WidgetText })}>
+                    <option value="s">Smaller</option><option value="m">Normal</option><option value="l">Larger</option><option value="xl">Largest</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor={`wo-${id}-title`}>Heading</label>
+                  <input id={`wo-${id}-title`} type="text" maxLength={40} placeholder={WIDGETS[id].title} value={o.title ?? ''} onChange={e => setOpts(id, { title: e.target.value })} />
+                </div>
+              </div>
+            )
+          })}
+        </div>
+        </div>
+      </details>
       {team == null ? <p className="notice">Widgets about your team need a team number (Team tab).</p> : null}
-      <div>
-        <h3 style={{ fontSize: '1rem', marginBottom: '0.5rem' }}>What each widget shows</h3>
+      <details className="section">
+        <summary>What each widget shows</summary>
+        <div className="section-body">
         <dl style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '0.375rem 1rem', margin: 0, fontSize: '0.9375rem' }}>
           {WIDGET_IDS.map(id => (
             <div key={id} style={{ display: 'contents' }}>
@@ -334,7 +392,8 @@ function LayoutTab({ prefs, onChange, team }: TabProps) {
             </div>
           ))}
         </dl>
-      </div>
+        </div>
+      </details>
     </>
   )
 }
@@ -354,52 +413,61 @@ function AddWidget({ hidden, onAdd, label }: { hidden: WidgetId[]; onAdd: (id: W
 
 // ── Look ─────────────────────────────────────────────────────────────────────
 
-function LookTab({ prefs, set }: TabProps) {
-  const colorId = useId()
-  const color2Id = useId()
-  const accent = prefs.accent || BRAND_ORANGE
+function LookTab({ prefs, set, onChange, team }: TabProps) {
+  const [status, setStatus] = useState('')
+  const easy = prefs.theme === 'contrast' && prefs.textSize === 'xl' && prefs.font === 'readable' && prefs.motion === 'reduce'
+  const applyEasy = (on: boolean) => {
+    onChange(sanitizePrefs(on
+      ? { ...prefs, theme: 'contrast', textSize: 'xl', font: 'readable', motion: 'reduce' }
+      : { ...prefs, theme: 'auto', textSize: 'm', font: 'brand', motion: 'auto' }, team))
+    setStatus(on ? 'Easiest-to-read settings are on.' : 'Back to the standard look.')
+  }
   return (
     <>
-      <h3>Look &amp; accessibility</h3>
+      <h3>Readability</h3>
+      <div className="quick-card">
+        <div>
+          <strong>Easiest to read</strong>
+          <p className="hint">High contrast, extra-large text, the Atkinson Hyperlegible font and no moving lists, in one step. You can still change each one below.</p>
+        </div>
+        <button type="button" className={`btn ${easy ? 'outline' : 'primary'}`} onClick={() => applyEasy(!easy)}>
+          {easy ? 'Go back to the standard look' : 'Use the easiest-to-read settings'}
+        </button>
+        <p className="sr-only" role="status">{status}</p>
+      </div>
       <Radio legend="Theme" name="theme" value={prefs.theme} onChange={v => set('theme', v)}
         options={[{ value: 'auto', label: 'Match device' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }, { value: 'contrast', label: 'High contrast' }]}
         hint="High contrast uses black, white and yellow with thicker outlines." />
       <Radio legend="Text size" name="text" value={prefs.textSize} onChange={v => set('textSize', v)}
         options={[{ value: 'm', label: 'Standard' }, { value: 'l', label: 'Large' }, { value: 'xl', label: 'Extra large' }, { value: 'xxl', label: 'Huge' }]}
-        hint="Text already grows with the screen; this makes everything larger still for reading from a distance." />
+        hint="Text already grows with the screen; this makes everything larger still for reading from a distance. Single widgets can be made larger under Layout." />
       <Radio legend="Font" name="font" value={prefs.font} onChange={v => set('font', v)}
         options={[{ value: 'brand', label: 'PulseDash' }, { value: 'readable', label: 'Atkinson Hyperlegible' }]}
         hint="Atkinson Hyperlegible was designed for low-vision readers: every letter and number is easy to tell apart." />
       <Radio legend="Motion" name="motion" value={prefs.motion} onChange={v => set('motion', v)}
         options={[{ value: 'auto', label: 'Match device' }, { value: 'reduce', label: 'Reduce motion' }]}
         hint="Reduced motion turns off smooth scrolling; long lists flip pages every 12 seconds instead." />
+      <Toggle label="Scroll long lists automatically" checked={prefs.autoScroll} onChange={v => set('autoScroll', v)}
+        hint="Rankings and the field queue scroll slowly so a mounted screen shows every row. Each list has a pause button." />
       <fieldset>
-        <legend>Team color</legend>
-        <p className="hint">Highlights your team everywhere on the display. Pick a preset, use the color picker, or type any hex code. Text on it switches between black and white automatically so it stays readable.</p>
-        <div className="swatches">
-          {TEAM_COLORS.map(c => (
-            <button key={c} type="button" className="swatch" style={{ background: c }} aria-pressed={accent === c}
-              aria-label={c === BRAND_ORANGE ? 'PulseDash orange' : `Color ${c}`} onClick={() => set('accent', c === BRAND_ORANGE ? '' : c)} />
-          ))}
-          <label htmlFor={colorId} className="sr-only">Pick a team color</label>
-          <input id={colorId} type="color" value={accent} onChange={e => set('accent', e.target.value)} />
-        </div>
-        <HexField value={accent} onCommit={hex => set('accent', hex === BRAND_ORANGE ? '' : hex)} />
+        <legend>Header and footer</legend>
+        <Toggle label="Show the clock" checked={prefs.showClock} onChange={v => set('showClock', v)} />
+        {prefs.showClock ? (
+          <Radio legend="Clock" name="clock" value={prefs.clock} onChange={v => set('clock', v)}
+            options={[{ value: 'auto', label: 'Match device' }, { value: '12h', label: '12-hour' }, { value: '24h', label: '24-hour' }]} />
+        ) : null}
+        <Toggle label="Show what’s on the field" checked={prefs.showField} onChange={v => set('showField', v)}
+          hint="The next match on the field and how far behind the event is running." />
+        <Radio legend="Footer" name="footer" value={prefs.footer} onChange={v => set('footer', v)}
+          options={[{ value: 'full', label: 'Everything' }, { value: 'minimal', label: 'Page controls only' }, { value: 'hidden', label: 'Hidden' }]}
+          hint="Data sources always come back if one of them has a problem, so you know the data may be out of date." />
       </fieldset>
       <fieldset>
-        <legend>Second team color (optional)</legend>
-        <p className="hint">Used for buttons and links. Leave it off to use your team color for everything.</p>
-        <div className="row" style={{ alignItems: 'flex-end' }}>
-          <label htmlFor={color2Id} className="sr-only">Pick a second team color</label>
-          <input id={color2Id} type="color" value={prefs.accent2 || accent} onChange={e => set('accent2', e.target.value)} />
-          <HexField label="Second color hex code" value={prefs.accent2} onCommit={hex => set('accent2', hex)} />
-          {prefs.accent2 ? <button type="button" className="btn ghost small" onClick={() => set('accent2', '')}>Remove second color</button> : null}
-        </div>
+        <legend>Screen</legend>
+        <Toggle label="Keep the screen awake" checked={prefs.keepAwake} onChange={v => set('keepAwake', v)}
+          hint="Stops laptops and tablets from sleeping while the display is open (supported browsers only)." />
+        <Toggle label="Hide the mouse pointer when idle" checked={prefs.hideCursor} onChange={v => set('hideCursor', v)} />
       </fieldset>
-      <Toggle label="Color the whole display with team colors" checked={prefs.teamTheme} onChange={v => set('teamTheme', v)}
-        hint="Header, buttons, links and a light tint on the background. Text stays readable whatever the colors. High contrast keeps its own black, white and yellow." />
-      <Radio legend="Clock" name="clock" value={prefs.clock} onChange={v => set('clock', v)}
-        options={[{ value: 'auto', label: 'Match device' }, { value: '12h', label: '12-hour' }, { value: '24h', label: '24-hour' }]} />
     </>
   )
 }
@@ -407,11 +475,11 @@ function LookTab({ prefs, set }: TabProps) {
 // ── Team ─────────────────────────────────────────────────────────────────────
 
 function TeamTab({ prefs, set, team, onSwitchTeam, changeEventHref, demo }: TabProps) {
-  const ids = { team: useId(), name: useId(), logo: useId(), upload: useId(), msg: useId(), list: useId(), watch: useId() }
+  const ids = { team: useId(), name: useId(), logo: useId(), upload: useId(), watch: useId(), color: useId(), color2: useId() }
+  const accent = prefs.accent || BRAND_ORANGE
   const [teamInput, setTeamInput] = useState(team?.toString() ?? '')
   const [logoInput, setLogoInput] = useState(prefs.logo.startsWith('data:') ? '' : prefs.logo)
   const [logoError, setLogoError] = useState('')
-  const [checklist, setChecklist] = useState(prefs.checklist.join('\n'))
   const [watch, setWatch] = useState(prefs.watch.join(', '))
 
   const upload = async (file: File | undefined) => {
@@ -471,16 +539,33 @@ function TeamTab({ prefs, set, team, onSwitchTeam, changeEventHref, demo }: TabP
         ) : null}
         <p className="hint">Uploaded logos stay on this device and aren’t included in share links. Use an image link to share it.</p>
       </fieldset>
-      <div className="field">
-        <label htmlFor={ids.msg}>Welcome message</label>
-        <textarea id={ids.msg} maxLength={280} value={prefs.message} placeholder="Welcome to our pit! Ask us about our robot." onChange={e => set('message', e.target.value)} aria-describedby={`${ids.msg}-h`} />
-        <p className="hint" id={`${ids.msg}-h`}>Shown in the Welcome widget. {280 - prefs.message.length} characters left.</p>
-      </div>
-      <div className="field">
-        <label htmlFor={ids.list}>Pre-match checklist</label>
-        <textarea id={ids.list} value={checklist} onChange={e => setChecklist(e.target.value)} onBlur={() => set('checklist', checklist.split('\n'))} aria-describedby={`${ids.list}-h`} />
-        <p className="hint" id={`${ids.list}-h`}>One item per line, up to 12. Ticks reset for every match.</p>
-      </div>
+      <fieldset>
+        <legend>Team color</legend>
+        <p className="hint">Highlights your team everywhere on the display. Pick a preset, use the color picker, or type any hex code. Text on it switches between black and white automatically so it stays readable.</p>
+        <div className="swatches">
+          {TEAM_COLORS.map(c => (
+            <button key={c} type="button" className="swatch" style={{ background: c }} aria-pressed={accent === c}
+              aria-label={c === BRAND_ORANGE ? 'PulseDash orange' : `Color ${c}`} onClick={() => set('accent', c === BRAND_ORANGE ? '' : c)} />
+          ))}
+          <label htmlFor={ids.color} className="sr-only">Pick a team color</label>
+          <input id={ids.color} type="color" value={accent} onChange={e => set('accent', e.target.value)} />
+        </div>
+        <HexField value={accent} onCommit={hex => set('accent', hex === BRAND_ORANGE ? '' : hex)} />
+        <Toggle label="Color the whole display with team colors" checked={prefs.teamTheme} onChange={v => set('teamTheme', v)}
+          hint="Header, buttons, links and a light tint on the background. Text stays readable whatever the colors. High contrast keeps its own black, white and yellow." />
+        <details className="section">
+          <summary>Second team color (optional)</summary>
+          <div className="section-body">
+            <p className="hint">Used for buttons and links. Leave it off to use your team color for everything.</p>
+            <div className="row" style={{ alignItems: 'flex-end' }}>
+              <label htmlFor={ids.color2} className="sr-only">Pick a second team color</label>
+              <input id={ids.color2} type="color" value={prefs.accent2 || accent} onChange={e => set('accent2', e.target.value)} />
+              <HexField label="Second color hex code" value={prefs.accent2} onCommit={hex => set('accent2', hex)} />
+              {prefs.accent2 ? <button type="button" className="btn ghost small" onClick={() => set('accent2', '')}>Remove second color</button> : null}
+            </div>
+          </div>
+        </details>
+      </fieldset>
       <div className="field">
         <label htmlFor={ids.watch}>Teams to highlight</label>
         <input id={ids.watch} type="text" inputMode="numeric" value={watch} placeholder="e.g. 12345, 6789"
@@ -488,8 +573,6 @@ function TeamTab({ prefs, set, team, onSwitchTeam, changeEventHref, demo }: TabP
           onBlur={() => set('watch', watch.split(/[^0-9]+/).filter(Boolean).map(Number))} aria-describedby={`${ids.watch}-h`} />
         <p className="hint" id={`${ids.watch}-h`}>Alliance partners, friends or teams you’re scouting. They’re marked with ★ and a tint.</p>
       </div>
-      <StreamField prefs={prefs} set={set} />
-      <QrFields prefs={prefs} set={set} />
     </>
   )
 }
@@ -601,65 +684,80 @@ function NumberField({ label, value, min, max, step = 1, onChange, hint, suffix 
   )
 }
 
-function TimingTab({ prefs, set }: TabProps) {
+function TimingTab({ prefs, set, ftcEvents }: TabProps) {
+  const [chimeMsg, setChimeMsg] = useState('')
   return (
     <>
-      <h3>Match timing</h3>
-      <p className="hint">“Queue now” shows when either rule below is met. Set a rule to 0 to turn it off.</p>
-      <div className="grid-2">
-        <NumberField label="Queue before the match" suffix="minutes" value={prefs.queueMinutes} min={0} max={60} onChange={v => set('queueMinutes', v)}
-          hint="Based on the estimated start time." />
-        <NumberField label="…or when this many matches are ahead" suffix="matches" value={prefs.queueMatches} min={0} max={10} onChange={v => set('queueMatches', v)}
-          hint="Many events call teams to queue a few matches early." />
-      </div>
-      <Toggle label="Adjust times when the event runs late" checked={prefs.adjustForDelay} onChange={v => set('adjustForDelay', v)}
-        hint="Uses the actual start of recent matches to estimate when yours will start. Breaks in the schedule soak up the delay." />
+      <h3>Timing &amp; data</h3>
+      <fieldset>
+        <legend>When to queue</legend>
+        <p className="hint">“Queue now” shows when either rule is met. Set a rule to 0 to turn it off.</p>
+        <div className="grid-2">
+          <NumberField label="Queue before the match" suffix="minutes" value={prefs.queueMinutes} min={0} max={60} onChange={v => set('queueMinutes', v)}
+            hint="Based on the estimated start time." />
+          <NumberField label="…or when this many matches are ahead" suffix="matches" value={prefs.queueMatches} min={0} max={10} onChange={v => set('queueMatches', v)}
+            hint="Many events call teams to queue a few matches early." />
+        </div>
+        <Toggle label="Adjust times when the event runs late" checked={prefs.adjustForDelay} onChange={v => set('adjustForDelay', v)}
+          hint="Uses the actual start of recent matches to estimate when yours will start. Breaks in the schedule soak up the delay." />
+        <Toggle label="Play a chime when it’s time to queue" checked={prefs.queueChime} onChange={v => set('queueChime', v)}
+          hint="Browsers only allow sound after someone clicks the display once." />
+        {prefs.queueChime ? (
+          <div className="row" style={{ alignItems: 'center' }}>
+            <button type="button" className="btn outline small" onClick={async () => setChimeMsg((await playChime()) ? 'Chime played.' : 'This browser blocked the sound. Click the display once, then try again.')}>Test the chime</button>
+            <span className="hint" role="status">{chimeMsg}</span>
+          </div>
+        ) : null}
+      </fieldset>
+      <fieldset>
+        <legend>Ratings</legend>
+        <Radio legend="Team rating" name="rating" value={prefs.rating} onChange={v => set('rating', v)}
+          options={[{ value: 'epa', label: 'EPA' }, { value: 'opr', label: 'OPR' }]}
+          hint="EPA (expected points added) updates after every match, so it means something from a team’s first match, and it powers the match predictions. If EPA isn’t available for an event, OPR is used." />
+        {prefs.rating === 'opr' ? (
+          <Radio legend="OPR to show and predict with" name="opr" value={prefs.opr} onChange={v => set('opr', v)}
+            options={[{ value: 'np', label: 'No-penalty OPR' }, { value: 'total', label: 'Total OPR' }]}
+            hint="No-penalty OPR leaves out points from the other alliance’s fouls, so it predicts better." />
+        ) : null}
+      </fieldset>
+      <NexusFields prefs={prefs} set={set} />
+      <details className="section">
+        <summary>Advanced: refresh rate and data proxy</summary>
+        <div className="section-body">
+          <NumberField label="Refresh every" suffix="seconds" value={prefs.refresh} min={15} max={300} step={5} onChange={v => set('refresh', v)}
+            hint="FTCScout updates about once a minute. With the FTC Events API connected, new results show within seconds." />
+          <ProxyField prefs={prefs} set={set} ftcEvents={ftcEvents} />
+        </div>
+      </details>
     </>
   )
 }
 
 // ── Data & screen ────────────────────────────────────────────────────────────
 
-function DataTab({ prefs, set, ftcEvents }: TabProps) {
+function ProxyField({ prefs, set, ftcEvents }: Pick<TabProps, 'prefs' | 'set' | 'ftcEvents'>) {
   const id = useId()
   const [proxy, setProxy] = useState(prefs.proxy)
   const [error, setError] = useState('')
   const effective = prefs.proxy || DEFAULT_PROXY
   return (
-    <>
-      <h3>Data &amp; screen</h3>
-      <NumberField label="Refresh every" suffix="seconds" value={prefs.refresh} min={15} max={300} step={5} onChange={v => set('refresh', v)}
-        hint="FTCScout updates about once a minute. With the FTC Events API connected, new results show within seconds." />
-      <Radio legend="Team rating" name="rating" value={prefs.rating} onChange={v => set('rating', v)}
-        options={[{ value: 'epa', label: 'EPA' }, { value: 'opr', label: 'OPR' }]}
-        hint="EPA (expected points added) comes from the FTCScout mirror at ftcscout.mmathijs.nl. It updates after every match, so it means something from a team's first match, and it powers the match predictions. OPR comes from FTCScout. If EPA isn't available for an event, OPR is used." />
-      <Radio legend="OPR to show and predict with" name="opr" value={prefs.opr} onChange={v => set('opr', v)}
-        options={[{ value: 'np', label: 'No-penalty OPR' }, { value: 'total', label: 'Total OPR' }]}
-        hint="No-penalty OPR leaves out points from the other alliance’s fouls, so it predicts better." />
-      <div className="field">
-        <label htmlFor={id}>FTC Events API proxy</label>
-        <input id={id} type="url" value={proxy} placeholder={DEFAULT_PROXY || 'https://your-proxy.workers.dev'} onChange={e => setProxy(e.target.value)}
-          onBlur={() => {
-            setError('')
-            if (!proxy.trim()) set('proxy', '')
-            else if (isSafeProxy(proxy.trim())) set('proxy', proxy.trim())
-            else setError('Use an https:// address.')
-          }} aria-describedby={`${id}-h`} />
-        {error ? <p className="notice error" role="alert">{error}</p> : null}
-        <p className="hint" id={`${id}-h`}>
-          {effective
-            ? `Status: ${ftcEvents.state === 'ok' ? 'connected' : ftcEvents.state === 'error' ? `not reachable (${ftcEvents.message ?? 'error'})` : ftcEvents.state === 'loading' ? 'connecting…' : 'off'}. `
-            : 'Not set: the display uses FTCScout only. '}
-          The official API needs a key, so it’s reached through a small proxy you can host for free. See proxy/README.md in the PulseDash repository.
-        </p>
-      </div>
-      <NexusFields prefs={prefs} set={set} />
-      <Toggle label="Scroll long lists automatically" checked={prefs.autoScroll} onChange={v => set('autoScroll', v)}
-        hint="Rankings and the field queue scroll slowly so a mounted screen shows every row. Each list has a pause button." />
-      <Toggle label="Keep the screen awake" checked={prefs.keepAwake} onChange={v => set('keepAwake', v)}
-        hint="Stops laptops and tablets from sleeping while the display is open (supported browsers only)." />
-      <Toggle label="Hide the mouse pointer when idle" checked={prefs.hideCursor} onChange={v => set('hideCursor', v)} />
-    </>
+    <div className="field">
+      <label htmlFor={id}>FTC Events API proxy</label>
+      <input id={id} type="url" value={proxy} placeholder={DEFAULT_PROXY || 'https://your-proxy.workers.dev'} onChange={e => setProxy(e.target.value)}
+        onBlur={() => {
+          setError('')
+          if (!proxy.trim()) set('proxy', '')
+          else if (isSafeProxy(proxy.trim())) set('proxy', proxy.trim())
+          else setError('Use an https:// address.')
+        }} aria-describedby={`${id}-h`} />
+      {error ? <p className="notice error" role="alert">{error}</p> : null}
+      <p className="hint" id={`${id}-h`}>
+        {effective
+          ? `Status: ${ftcEvents.state === 'ok' ? 'connected' : ftcEvents.state === 'error' ? `not reachable (${ftcEvents.message ?? 'error'})` : ftcEvents.state === 'loading' ? 'connecting…' : 'off'}. `
+          : 'Not set: the display uses FTCScout only. '}
+        {DEFAULT_PROXY ? 'This site already has one, so leave this empty unless you run your own.' : 'The official API needs a key, so it’s reached through a small proxy you can host for free. See proxy/README.md in the PulseDash repository.'}
+      </p>
+    </div>
   )
 }
 
@@ -798,7 +896,7 @@ function HexField({ value, onCommit, label = 'Hex code' }: { value: string; onCo
 
 // ── Robot CAD ────────────────────────────────────────────────────────────────
 
-function RobotTab({ prefs, set, team }: TabProps) {
+function RobotFields({ prefs, set, team }: Pick<TabProps, 'prefs' | 'set' | 'team'>) {
   const ids = { file: useId(), url: useId(), caption: useId() }
   const [stored, setStored] = useState<StoredCad | null>(null)
   const [url, setUrl] = useState(prefs.cadUrl)
@@ -834,11 +932,7 @@ function RobotTab({ prefs, set, team }: TabProps) {
 
   return (
     <>
-      <h3>Robot CAD</h3>
-      <p className="hint">
-        Shows your robot in 3D in the “Our robot” widget (add it under Layout, or pick the Visitors preset).
-        Export from your CAD tool in one of these formats:
-      </p>
+      <p className="hint">Export from your CAD tool in one of these formats:</p>
       <ul className="hint" style={{ margin: 0, paddingLeft: '1.25rem' }}>
         {CAD_FORMATS.map(f => <li key={f.format}>{f.label}</li>)}
       </ul>
@@ -910,7 +1004,7 @@ function RemoteTab({ prefs }: TabProps) {
       {!base ? (
         <p className="notice">
           The phone remote goes through the FTC Events proxy, and this site doesn’t have one set up yet.
-          Add a proxy link under Data &amp; screen to turn it on.
+          Add a proxy link under Timing &amp; data → Advanced to turn it on.
         </p>
       ) : !room ? (
         <button type="button" className="btn primary" onClick={() => saveRoom(newRoomCode())}>Turn on the phone remote</button>
@@ -935,5 +1029,230 @@ function RemoteTab({ prefs }: TabProps) {
         </>
       )}
     </>
+  )
+}
+
+// ── Video & photos ───────────────────────────────────────────────────────────
+
+function VideoFields({ prefs, set }: Pick<TabProps, 'prefs' | 'set'>) {
+  const id = useId()
+  const [videos, setVideos] = useState(prefs.videos)
+  const parsed = parseVideoList(videos)
+  return (
+    <>
+      <div className="field">
+        <label htmlFor={id}>YouTube links</label>
+        <textarea id={id} value={videos} placeholder={'https://www.youtube.com/watch?v=…\nhttps://www.youtube.com/playlist?list=…'}
+          onChange={e => setVideos(e.target.value)} onBlur={() => set('videos', videos)} aria-describedby={`${id}-h`} />
+        <p className="hint" id={`${id}-h`}>
+          One per line, or a single playlist link. They loop, muted; turn the sound on from the widget or the phone remote.
+          {parsed.playlist ? ' Playlist found.' : parsed.videos.length ? ` ${parsed.videos.length} video${parsed.videos.length > 1 ? 's' : ''} found.` : ''}
+        </p>
+        {parsed.rejected.length ? <p className="notice error" role="alert">Not a YouTube link: {parsed.rejected.slice(0, 3).join(', ')}</p> : null}
+      </div>
+      <Toggle label="Turn the video down when it’s time to queue" checked={prefs.videoDuck} onChange={v => set('videoDuck', v)}
+        hint="Drops to a fifth of the volume until your match is over, so nobody misses the call." />
+      <p className="hint">Music in the pit: keep it at a volume your neighbors are happy with, and check your event’s rules.</p>
+    </>
+  )
+}
+
+function PhotoFields({ prefs, set, team }: Pick<TabProps, 'prefs' | 'set' | 'team'>) {
+  const id = useId()
+  const [links, setLinks] = useState(prefs.slideLinks.map(l => (l.caption ? `${l.url} | ${l.caption}` : l.url)).join('\n'))
+  const commitLinks = () => {
+    const rows = links.split('\n').map(r => r.trim()).filter(Boolean).map(r => {
+      const [url, ...cap] = r.split('|')
+      return { url: url.trim(), caption: cap.join('|').trim() }
+    })
+    set('slideLinks', rows)
+  }
+  const badLinks = links.split('\n').map(r => r.split('|')[0].trim()).filter(u => u && !isSafeImageUrl(u))
+  return (
+    <>
+      <MediaUploads team={team} kind="photo" />
+      <div className="field">
+        <label htmlFor={id}>…or image links (https), with an optional caption after a |</label>
+        <textarea id={id} value={links} placeholder="https://example.com/team.jpg | Our team at States"
+          onChange={e => setLinks(e.target.value)} onBlur={commitLinks} aria-describedby={`${id}-h`} />
+        <p className="hint" id={`${id}-h`}>Linked photos also show on other screens through share links. Up to {MAX_SLIDE_LINKS}.</p>
+        {badLinks.length ? <p className="notice error" role="alert">These need to start with https://: {badLinks.slice(0, 3).join(', ')}</p> : null}
+      </div>
+      <div className="grid-2">
+        <NumberField label="Show each photo for" suffix="seconds" value={prefs.slideSeconds} min={3} max={120} onChange={v => set('slideSeconds', v)} />
+        <Radio legend="Photo size" name="fit" value={prefs.slideFit} onChange={v => set('slideFit', v)}
+          options={[{ value: 'cover', label: 'Fill the frame' }, { value: 'contain', label: 'Show whole photo' }]} />
+      </div>
+    </>
+  )
+}
+
+function ChecklistField({ prefs, set }: Pick<TabProps, 'prefs' | 'set'>) {
+  const id = useId()
+  const [checklist, setChecklist] = useState(prefs.checklist.join('\n'))
+  return (
+    <div className="field">
+      <label htmlFor={id}>Checklist items</label>
+      <textarea id={id} value={checklist} onChange={e => setChecklist(e.target.value)} onBlur={() => set('checklist', checklist.split('\n'))} aria-describedby={`${id}-h`} />
+      <p className="hint" id={`${id}-h`}>One item per line, up to 12. Ticks reset for every match.</p>
+    </div>
+  )
+}
+
+function MessageField({ prefs, set }: Pick<TabProps, 'prefs' | 'set'>) {
+  const id = useId()
+  return (
+    <div className="field">
+      <label htmlFor={id}>Welcome message</label>
+      <textarea id={id} maxLength={280} value={prefs.message} placeholder="Welcome to our pit! Ask us about our robot." onChange={e => set('message', e.target.value)} aria-describedby={`${id}-h`} />
+      <p className="hint" id={`${id}-h`}>Shown with your logo (Team tab). {280 - prefs.message.length} characters left.</p>
+    </div>
+  )
+}
+
+/** One widget's settings, folded away, saying whether the widget is on the display and offering to add it. */
+function ContentSection({ widget, prefs, onChange, team, children }: { widget: WidgetId; prefs: PitPrefs; onChange: (p: PitPrefs) => void; team: number | null; children: ReactNode }) {
+  const pages = pagesOf(prefs)
+  const page = pages.findIndex(p => p.flat().includes(widget))
+  const [added, setAdded] = useState(false)
+  const addedRef = useRef<HTMLParagraphElement>(null)
+  useEffect(() => { if (added) addedRef.current?.focus() }, [added])
+  const add = () => {
+    const cols = prefs.columns.map(c => [...c])
+    const shortest = cols.reduce((best, c, i) => (c.length < cols[best].length ? i : best), 0)
+    cols[shortest].push(widget)
+    onChange(sanitizePrefs({ ...prefs, columns: cols }, team))
+    setAdded(true)
+  }
+  const where = page < 0 ? 'Not on the display' : pages.length > 1 ? `On page ${page + 1}` : 'On the display'
+  return (
+    <details className="section">
+      <summary>
+        <span className="section-title">{WIDGETS[widget].title}</span>
+        <span className={`section-status ${page < 0 ? '' : 'on'}`}>{where}</span>
+      </summary>
+      <div className="section-body">
+        <p className="hint">{WIDGETS[widget].description}</p>
+        {added ? (
+          <p className="toast" role="status" tabIndex={-1} ref={addedRef}>Added to page 1. Move it under Layout if you like.</p>
+        ) : page < 0 ? (
+          <div className="add-row">
+            <span>This widget isn’t on your display yet.</span>
+            <button type="button" className="btn outline small" onClick={add}>Add it to page 1<span className="sr-only">: {WIDGETS[widget].title}</span></button>
+          </div>
+        ) : null}
+        {children}
+      </div>
+    </details>
+  )
+}
+
+function ContentTab({ prefs, set, team, onChange }: TabProps) {
+  const section = (widget: WidgetId, children: ReactNode) => (
+    <ContentSection widget={widget} prefs={prefs} onChange={onChange} team={team}>{children}</ContentSection>
+  )
+  return (
+    <>
+      <h3>Widget content</h3>
+      <p className="hint">What each widget shows. Open one to edit it; each says whether it’s on your display.</p>
+      <div className="sections">
+        {section('message', <MessageField prefs={prefs} set={set} />)}
+        {section('checklist', <ChecklistField prefs={prefs} set={set} />)}
+        {section('video', <VideoFields prefs={prefs} set={set} />)}
+        {section('slides', <PhotoFields prefs={prefs} set={set} team={team} />)}
+        {section('sponsors', <><MediaUploads team={team} kind="sponsor" /><p className="hint">When there are more logos than fit, the wall turns a page every {prefs.slideSeconds} seconds (the same time as photos).</p></>)}
+        {section('robot', <RobotFields prefs={prefs} set={set} team={team} />)}
+        {section('livestream', <StreamField prefs={prefs} set={set} />)}
+        {section('qr', <QrFields prefs={prefs} set={set} />)}
+      </div>
+    </>
+  )
+}
+
+function MediaUploads({ team, kind }: { team: number | null; kind: MediaKind }) {
+  const id = useId()
+  const [items, setItems] = useState<(MediaItem & { url: string })[]>([])
+  const [msg, setMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    let urls: string[] = []
+    let stopped = false
+    const load = async () => {
+      const list = await listMedia(team, kind)
+      if (stopped) return
+      urls.forEach(u => URL.revokeObjectURL(u))
+      urls = list.map(i => URL.createObjectURL(i.data))
+      setItems(list.map((i, n) => ({ ...i, url: urls[n] })))
+    }
+    void load()
+    window.addEventListener(MEDIA_CHANGED, load)
+    return () => {
+      stopped = true
+      window.removeEventListener(MEDIA_CHANGED, load)
+      urls.forEach(u => URL.revokeObjectURL(u))
+    }
+  }, [team, kind])
+
+  const upload = async (files: FileList | null) => {
+    if (!files?.length) return
+    setBusy(true)
+    setMsg(null)
+    let added = 0
+    const failed: string[] = []
+    for (const f of Array.from(files).slice(0, MAX_MEDIA - items.length)) {
+      try {
+        const data = await shrinkMedia(f, kind === 'photo' ? 1920 : 800, kind === 'sponsor')
+        await saveMedia(team, { id: newMediaId(), kind, caption: kind === 'sponsor' ? f.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').slice(0, 80) : '', data, added: Date.now() + added })
+        added++
+      } catch {
+        failed.push(f.name)
+      }
+    }
+    setBusy(false)
+    mediaChanged()
+    setMsg(failed.length
+      ? { kind: 'error', text: `${added} added. These couldn’t be used: ${failed.slice(0, 3).join(', ')}. Use JPEG, PNG or WebP images under 20 MB.` }
+      : { kind: 'ok', text: `${added} added.` })
+  }
+  const update = async (item: MediaItem, caption: string) => {
+    await saveMedia(team, { id: item.id, kind: item.kind, caption: caption.slice(0, 80), data: item.data, added: item.added })
+    mediaChanged()
+  }
+  const remove = async (item: MediaItem) => {
+    await deleteMedia(team, item.id)
+    mediaChanged()
+    setMsg({ kind: 'ok', text: `Removed${item.caption ? ` “${item.caption}”` : ''}.` })
+  }
+
+  return (
+    <div className="media-uploads">
+      <div className="field">
+        <label htmlFor={id}>{kind === 'photo' ? 'Upload photos' : 'Upload logos'} (up to {MAX_MEDIA})</label>
+        <input id={id} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple disabled={busy || items.length >= MAX_MEDIA}
+          onChange={e => { void upload(e.target.files); e.target.value = '' }} aria-describedby={`${id}-h`} />
+        <p className="hint" id={`${id}-h`}>
+          {kind === 'photo' ? 'Scaled down and kept on this device only, like an uploaded CAD model.' : 'Logos keep transparent backgrounds and show on white tiles. The name under each logo is also what screen readers read.'}
+        </p>
+      </div>
+      <p role="status" className={msg?.kind === 'error' ? 'notice error' : 'hint'}>{busy ? 'Adding…' : msg?.text ?? ''}</p>
+      {items.length ? (
+        <ul className="media-list">
+          {items.map((it, n) => (
+            <li key={it.id}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={it.url} alt="" />
+              <div className="field">
+                <label htmlFor={`${id}-c${n}`}>{kind === 'photo' ? `Caption for photo ${n + 1}` : `Name of sponsor ${n + 1}`}</label>
+                <input id={`${id}-c${n}`} type="text" maxLength={80} defaultValue={it.caption} onBlur={e => { if (e.target.value !== it.caption) void update(it, e.target.value) }} />
+              </div>
+              <button type="button" className="btn ghost small" onClick={() => void remove(it)}>
+                Remove<span className="sr-only"> {kind === 'photo' ? `photo ${n + 1}` : `logo ${n + 1}`}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
   )
 }
