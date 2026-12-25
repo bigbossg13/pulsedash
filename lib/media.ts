@@ -1,5 +1,6 @@
 // Photos and sponsor logos for the Photos and Sponsors widgets. Uploads are
 // scaled down in the browser and kept on this device (IndexedDB), per team.
+import { useEffect, useState } from 'react'
 import { idb } from './idb'
 
 export type MediaKind = 'photo' | 'sponsor'
@@ -38,24 +39,33 @@ export function deleteMedia(team: number | null, id: string) {
 
 export const mediaChanged = () => window.dispatchEvent(new Event(MEDIA_CHANGED))
 
-/** Scales an image so its longer side is at most `max` pixels. Logos keep transparency (PNG/WebP). */
-export async function shrinkImage(file: File, max: number, keepAlpha: boolean): Promise<Blob> {
-  if (!file.type.startsWith('image/')) throw new Error('Not an image')
-  if (file.size > MAX_UPLOAD_BYTES) throw new Error('Too big')
-  const bitmap = await createImageBitmap(file)
-  try {
-    const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height))
-    const canvas = document.createElement('canvas')
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale))
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale))
-    canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-    const type = keepAlpha ? 'image/webp' : 'image/jpeg'
-    const blob = await new Promise<Blob | null>(r => canvas.toBlob(r, type, 0.85))
-    if (!blob) throw new Error('Could not encode')
-    return blob
-  } finally {
-    bitmap.close()
-  }
-}
-
 export const newMediaId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
+
+export type ShownMedia = MediaItem & { url: string }
+
+/**
+ * This device's uploads of one kind, each with an object URL for showing it.
+ * Reloads when the uploads change; null while loading.
+ */
+export function useMediaList(team: number | null, kind: MediaKind): ShownMedia[] | null {
+  const [items, setItems] = useState<ShownMedia[] | null>(null)
+  useEffect(() => {
+    let urls: string[] = []
+    let stopped = false
+    const load = async () => {
+      const list = await listMedia(team, kind)
+      if (stopped) return
+      urls.forEach(u => URL.revokeObjectURL(u))
+      urls = list.map(i => URL.createObjectURL(i.data))
+      setItems(list.map((i, n) => ({ ...i, url: urls[n] })))
+    }
+    void load()
+    window.addEventListener(MEDIA_CHANGED, load)
+    return () => {
+      stopped = true
+      window.removeEventListener(MEDIA_CHANGED, load)
+      urls.forEach(u => URL.revokeObjectURL(u))
+    }
+  }, [team, kind])
+  return items
+}

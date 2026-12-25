@@ -3,6 +3,7 @@
 // IndexedDB, since CAD files are far too big for localStorage) or link to it
 // (an https URL, which also travels in share links).
 import { idb } from './idb'
+import { isHttpsUrl } from './url'
 
 export type CadFormat = 'glb' | 'gltf' | 'stl' | 'obj' | '3mf'
 
@@ -26,14 +27,7 @@ export function cadFormatOf(name: string): CadFormat | null {
   return f?.format ?? null
 }
 
-export function isSafeCadUrl(v: string): boolean {
-  try {
-    const u = new URL(v)
-    return u.protocol === 'https:' && cadFormatOf(u.pathname) != null
-  } catch {
-    return false
-  }
-}
+export const isSafeCadUrl = (v: string) => isHttpsUrl(v) && cadFormatOf(new URL(v).pathname) != null
 
 // ── Device storage ───────────────────────────────────────────────────────────
 

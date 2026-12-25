@@ -50,12 +50,6 @@ export const ShrinkIcon = ({ size, className }: P) => (
   </svg>
 )
 
-export const CloseIcon = ({ size, className }: P) => (
-  <svg {...base(size)} className={className}>
-    <path d="M6 6l12 12M18 6 6 18" />
-  </svg>
-)
-
 export const ArrowIcon = ({ dir, size, className }: P & { dir: 'up' | 'down' | 'left' | 'right' }) => {
   const r = { up: 0, right: 90, down: 180, left: 270 }[dir]
   return (
@@ -107,11 +101,5 @@ export const PlayIcon = ({ size, className }: P) => (
 export const TrashIcon = ({ size, className }: P) => (
   <svg {...base(size)} className={className}>
     <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" />
-  </svg>
-)
-
-export const SparkIcon = ({ size, className }: P) => (
-  <svg {...base(size)} className={className}>
-    <path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8" />
   </svg>
 )

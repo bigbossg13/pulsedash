@@ -1,5 +1,6 @@
 import { isSafeCadUrl } from './cad'
 import { MAX_QR, isSafeQrUrl, type QrItem } from './qr'
+import { isHttpsUrl } from './url'
 
 // Display preferences. Each team keeps its own profile on the device
 // (localStorage, keyed by team number) and can move it to another screen
@@ -223,11 +224,7 @@ export const MAX_LOGO_BYTES = 400_000
 
 export function isSafeLogo(v: string): boolean {
   if (v.startsWith('data:')) return /^data:image\/(png|jpeg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/.test(v) && v.length <= MAX_LOGO_BYTES
-  try {
-    return new URL(v).protocol === 'https:'
-  } catch {
-    return false
-  }
+  return isHttpsUrl(v)
 }
 
 export function isSafeProxy(v: string): boolean {
@@ -252,13 +249,7 @@ export function widthsOf(prefs: Pick<PitPrefs, 'columns' | 'morePages' | 'colWid
   return cols.map((_, i) => prefs.colWidths[page]?.[i] ?? 1)
 }
 
-export function isSafeImageUrl(v: string): boolean {
-  try {
-    return new URL(v).protocol === 'https:' && v.length <= 500
-  } catch {
-    return false
-  }
-}
+export const isSafeImageUrl = (v: string) => isHttpsUrl(v, 500)
 
 function sanitizeWidgetOpts(v: unknown): Partial<Record<WidgetId, WidgetOpts>> {
   const out: Partial<Record<WidgetId, WidgetOpts>> = {}
