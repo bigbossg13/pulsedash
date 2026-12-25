@@ -4,20 +4,22 @@
 import { formatClock } from '@/lib/time'
 import { Empty, TeamsInline, fmt, ratingLabel, ratingOf, teamName, type DisplayCtx } from '../ui'
 import { buildBracket, type BracketSide } from '@/lib/bracket'
+import { matchName, useLang, useT } from '@/lib/i18n'
 
 // ── Rankings ─────────────────────────────────────────────────────────────────
 
 export function Rankings({ ctx }: { ctx: DisplayCtx }) {
+  const tr = useT()
   const { rankings } = ctx.snapshot
-  if (!rankings.length) return <Empty title="No rankings yet"><span>Rankings appear after the first qualification matches.</span></Empty>
+  if (!rankings.length) return <Empty title={tr('No rankings yet')}><span>{tr('Rankings appear after the first qualification matches.')}</span></Empty>
   return (
     <>
     <table className="table">
-      <caption className="sr-only">Event rankings</caption>
+      <caption className="sr-only">{tr('Event rankings')}</caption>
       <thead>
         <tr>
           <th scope="col" className="r">#</th>
-          <th scope="col">Team</th>
+          <th scope="col">{tr('Team')}</th>
           <th scope="col" className="r">RS</th>
           <th scope="col" className="r">W-L-T</th>
           <th scope="col" className="r">{ratingLabel(ctx)}</th>
@@ -53,20 +55,21 @@ export function Rankings({ ctx }: { ctx: DisplayCtx }) {
 // ── Upcoming on the field ────────────────────────────────────────────────────
 
 export function Upcoming({ ctx }: { ctx: DisplayCtx }) {
+  const tr = useT()
   // Only matches after the last played one, skipping unplayed leftovers.
   const lastPlayed = ctx.snapshot.matches.findLastIndex(x => x.played)
   const upcoming = ctx.snapshot.matches.filter((m, i) => i > lastPlayed && !m.played).slice(0, 12)
-  if (!ctx.snapshot.matches.length) return <Empty title="Schedule not posted yet" />
-  if (!upcoming.length) return <Empty title="No more scheduled matches" />
+  if (!ctx.snapshot.matches.length) return <Empty title={tr('Schedule not posted yet')} />
+  if (!upcoming.length) return <Empty title={tr('No more scheduled matches')} />
   return (
     <table className="table">
-      <caption className="sr-only">Upcoming matches at the event</caption>
+      <caption className="sr-only">{tr('Upcoming matches at the event')}</caption>
       <thead>
         <tr>
-          <th scope="col">Match</th>
-          <th scope="col">{ctx.prefs.adjustForDelay ? 'Est. start' : 'Scheduled'}</th>
-          <th scope="col">Red</th>
-          <th scope="col">Blue</th>
+          <th scope="col">{tr('Match')}</th>
+          <th scope="col">{ctx.prefs.adjustForDelay ? tr('Est. start') : tr('Scheduled')}</th>
+          <th scope="col">{tr('Red')}</th>
+          <th scope="col">{tr('Blue')}</th>
         </tr>
       </thead>
       <tbody>
@@ -79,11 +82,11 @@ export function Upcoming({ ctx }: { ctx: DisplayCtx }) {
             <tr key={m.key} className={me ? 'me' : watch ? 'watch' : ''}>
               <td>
                 <strong>{m.label}</strong>
-                {i === 0 ? <span className="badge live" style={{ marginLeft: '0.5rem' }}>Next up</span> : null}
+                {i === 0 ? <span className="badge live" style={{ marginLeft: '0.5rem' }}>{tr('Next up')}</span> : null}
               </td>
               <td className="num">{formatClock(est, ctx.timeZone, ctx.prefs.clock)}</td>
-              <td><span className="sr-only">Red: </span><TeamsInline ctx={ctx} teams={m.teams.filter(t => t.alliance === 'red').map(t => t.team)} /></td>
-              <td><span className="sr-only">Blue: </span><TeamsInline ctx={ctx} teams={m.teams.filter(t => t.alliance === 'blue').map(t => t.team)} /></td>
+              <td><span className="sr-only">{tr('Red')}: </span><TeamsInline ctx={ctx} teams={m.teams.filter(t => t.alliance === 'red').map(t => t.team)} /></td>
+              <td><span className="sr-only">{tr('Blue')}: </span><TeamsInline ctx={ctx} teams={m.teams.filter(t => t.alliance === 'blue').map(t => t.team)} /></td>
             </tr>
           )
         })}
@@ -95,8 +98,9 @@ export function Upcoming({ ctx }: { ctx: DisplayCtx }) {
 // ── Alliances ────────────────────────────────────────────────────────────────
 
 export function Alliances({ ctx }: { ctx: DisplayCtx }) {
+  const tr = useT()
   const { alliances } = ctx.snapshot
-  if (!alliances.length) return <Empty title="Alliance selection hasn’t happened yet"><span>Alliances appear here after selection.</span></Empty>
+  if (!alliances.length) return <Empty title={tr('Alliance selection hasn’t happened yet')}><span>{tr('Alliances appear here after selection.')}</span></Empty>
   return (
     <ul className="alliance-list">
       {alliances.map((a, i) => {
@@ -118,18 +122,19 @@ export function Alliances({ ctx }: { ctx: DisplayCtx }) {
 // ── Announcements (FTC Nexus) ────────────────────────────────────────────────
 
 export function Announcements({ ctx }: { ctx: DisplayCtx }) {
+  const tr = useT()
   const nexus = ctx.snapshot.nexus
   if (!nexus) {
     return (
-      <Empty title="No Nexus feed">
-        <span>Announcements and parts requests show here at events that use FTC Nexus. Add a Nexus API key in Settings → Timing & data.</span>
+      <Empty title={tr('No Nexus feed')}>
+        <span>{tr('Announcements and parts requests show here at events that use FTC Nexus. Add a Nexus API key in Settings → Timing & data.')}</span>
       </Empty>
     )
   }
   const time = (t: number | null) => (t == null ? '' : formatClock(t, ctx.timeZone, ctx.prefs.clock))
   const posts = [...nexus.announcements].sort((a, b) => (b.posted ?? 0) - (a.posted ?? 0))
   const parts = [...nexus.partsRequests].sort((a, b) => (b.posted ?? 0) - (a.posted ?? 0))
-  if (!posts.length && !parts.length) return <Empty title="Nothing posted yet" />
+  if (!posts.length && !parts.length) return <Empty title={tr('Nothing posted yet')} />
   return (
     <div className="posts">
       {posts.length ? (
@@ -144,8 +149,8 @@ export function Announcements({ ctx }: { ctx: DisplayCtx }) {
       ) : null}
       {parts.length ? (
         <>
-          <h3 className="post-head">Parts requests</h3>
-          <ul className="post-list" aria-label="Parts requests">
+          <h3 className="post-head">{tr('Parts requests')}</h3>
+          <ul className="post-list" aria-label={tr('Parts requests')}>
             {parts.map(p => (
               <li key={p.id} className={p.team != null && ctx.watch.has(p.team) ? 'watch' : ''}>
                 <span className="post-time num">{time(p.posted)}</span>
@@ -163,9 +168,11 @@ export function Announcements({ ctx }: { ctx: DisplayCtx }) {
 // ── Playoff bracket ──────────────────────────────────────────────────────────
 
 export function Bracket({ ctx }: { ctx: DisplayCtx }) {
+  const tr = useT()
+  const lang = useLang()
   const { series, standings } = buildBracket(ctx.snapshot.matches, ctx.snapshot.alliances)
   if (!series.length) {
-    return <Empty title="Playoffs haven’t started"><span>Playoff matches show here once alliances are set and the bracket is scheduled.</span></Empty>
+    return <Empty title={tr('Playoffs haven’t started')}><span>{tr('Playoff matches show here once alliances are set and the bracket is scheduled.')}</span></Empty>
   }
   const mine = (side: BracketSide) => ctx.team != null && side.teams.includes(ctx.team)
   const seed = (side: BracketSide) => (side.seed != null ? `A${side.seed}` : '–')
@@ -177,11 +184,11 @@ export function Bracket({ ctx }: { ctx: DisplayCtx }) {
   }
   return (
     <div className="bracket">
-      <ul className="bracket-standings" aria-label="Alliances">
+      <ul className="bracket-standings" aria-label={tr('Alliances')}>
         {standings.map((a, i) => (
           <li key={i} className={`${a.status} ${ctx.team != null && a.teams.includes(ctx.team) ? 'me' : ''}`}>
             <span className="seed">{a.seed != null ? `A${a.seed}` : '–'}</span>
-            <span className="st">{a.status === 'champion' ? 'Champion' : a.status === 'out' ? 'Out' : 'In'}</span>
+            <span className="st">{a.status === 'champion' ? tr('Champion') : a.status === 'out' ? tr('Out') : tr('In')}</span>
             <span className="num">{a.wins}-{a.losses}</span>
           </li>
         ))}
@@ -190,9 +197,9 @@ export function Bracket({ ctx }: { ctx: DisplayCtx }) {
         {series.map(s => (
           <li key={s.key} className="series">
             <div className="series-head">
-              <strong>{s.title}</strong>
+              <strong>{matchName(lang, s.title)}</strong>
               <span className="muted">
-                {s.winner ? `${s.winner === 'red' ? seed(s.red) : seed(s.blue)} won` : s.games.some(g => g.played) ? 'In progress' : formatClock(s.scheduled, ctx.timeZone, ctx.prefs.clock)}
+                {s.winner ? tr('{seed} won', { seed: s.winner === 'red' ? seed(s.red) : seed(s.blue) }) : s.games.some(g => g.played) ? tr('In progress') : formatClock(s.scheduled, ctx.timeZone, ctx.prefs.clock)}
               </span>
             </div>
             {(['red', 'blue'] as const).map(color => {
@@ -203,7 +210,7 @@ export function Bracket({ ctx }: { ctx: DisplayCtx }) {
                   <span className="seed">{seed(side)}</span>
                   <TeamsInline ctx={ctx} teams={side.teams} />
                   <span className="num score">{score(s, color)}</span>
-                  {won ? <span className="sr-only">(won)</span> : null}
+                  {won ? <span className="sr-only">({tr('won')})</span> : null}
                 </div>
               )
             })}

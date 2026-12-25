@@ -40,6 +40,9 @@ export function LookTab({ prefs, set, onChange, team }: TabProps) {
       <Radio legend="Motion" name="motion" value={prefs.motion} onChange={v => set('motion', v)}
         options={[{ value: 'auto', label: 'Match device' }, { value: 'reduce', label: 'Reduce motion' }]}
         hint="Reduced motion turns off smooth scrolling; long lists flip pages every 12 seconds instead." />
+      <Radio legend="Language" name="language" value={prefs.language} onChange={v => set('language', v)}
+        options={[{ value: 'en', label: 'English' }, { value: 'es', label: 'Español' }]}
+        hint="For the display and the phone remote. Settings stay in English for now. Team names and event names stay as the event wrote them." />
       <Toggle label="Scroll long lists automatically" checked={prefs.autoScroll} onChange={v => set('autoScroll', v)}
         hint="Rankings and the field queue scroll slowly so a mounted screen shows every row. Each list has a pause button." />
       <fieldset>

@@ -115,11 +115,21 @@ export function formatDuration(ms: number): string {
   return m ? `${h} h ${m} min` : `${h} h`
 }
 
-/** "in 12 min", "now", "8 min ago". */
-export function formatRelative(target: number, now: number): string {
+// The display sets its language here once per render, so the many places that
+// say "in 12 min" don't each need to be handed it. Units read the same in
+// English and Spanish; only the words around them change.
+let relLang: 'en' | 'es' = 'en'
+export function setTimeLanguage(lang: 'en' | 'es') {
+  relLang = lang
+}
+
+/** "in 12 min", "now", "8 min ago" (Spanish: "en 12 min", "ahora", "hace 8 min"). */
+export function formatRelative(target: number, now: number, lang: 'en' | 'es' = relLang): string {
   const diff = target - now
-  if (Math.abs(diff) < 30_000) return 'now'
-  return diff > 0 ? `in ${formatDuration(diff)}` : `${formatDuration(diff)} ago`
+  if (Math.abs(diff) < 30_000) return lang === 'es' ? 'ahora' : 'now'
+  const d = formatDuration(diff)
+  if (lang === 'es') return diff > 0 ? `en ${d}` : `hace ${d}`
+  return diff > 0 ? `in ${d}` : `${d} ago`
 }
 
 /** FTC seasons start in September: Oct 2026 is the 2026 season. */

@@ -3,21 +3,25 @@
 // out the header, the widget pages and the footer.
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { usePitData } from '@/lib/usePitData'
 import { applyNexus } from '@/lib/nexus'
 import { DEMO_CODE, DEMO_TEAM } from '@/lib/demo'
 import { estimateTiming, nextOnField, oprRanks, queueStatus, teamMatches } from '@/lib/derive'
 import { TEAM_THEME_VARS, teamThemeVars } from '@/lib/teamTheme'
-import { BRAND_ORANGE, widthsOf, decodePrefs, loadPrefs, readableInk, sanitizePrefs, savePrefs, type PitPrefs } from '@/lib/settings'
-import { MESSAGE_KEY, VIDEO_COMMAND, type RemoteCommand } from '@/lib/remote'
-import { currentSeason, formatClock, formatDuration, seasonLabel } from '@/lib/time'
+import { BRAND_ORANGE, widthsOf, decodePrefs, encodePrefs, loadPrefs, readableInk, sanitizePrefs, savePrefs, type PitPrefs } from '@/lib/settings'
+import { MESSAGE_KEY, VIDEO_COMMAND, screenId, sendCommand, type RemoteCommand } from '@/lib/remote'
+import { batteriesOf, setBatteryStatus, useBatteryLog } from '@/lib/batteries'
+import { LanguageContext, translate } from '@/lib/i18n'
+import { pitAlert } from '@/lib/pitSchedule'
+import { usePitSlots } from './widgets/pit'
+import { currentSeason, formatClock, formatDuration, formatRelative, seasonLabel, setTimeLanguage } from '@/lib/time'
 import type { SourceStatus } from '@/lib/types'
 import { ExpandIcon, PulseLogo, RefreshIcon, SettingsIcon, ShrinkIcon } from './icons'
 import { Widget } from './widgets'
 import SettingsDialog from './settings/SettingsDialog'
 import type { DisplayCtx } from './ui'
-import { useAnnouncements, useFullscreen, useIdleCursor, useMedia, useNexusNews, useNow, usePages, useQueueChime, useRemote, useVideoState, useWakeLock } from './display/hooks'
+import { useAnnouncements, useChimeOnChange, useFullscreen, useIdleCursor, useMedia, useNexusNews, useNow, usePages, useQueueChime, useRemote, useVideoState, useWakeLock } from './display/hooks'
 import { LoadingOrError, SourceLabel, fieldStatus, nexusField, staleness } from './display/status'
 
 const parseTeam = (v: string | null) => (v && /^\d{1,6}$/.test(v) && Number(v) > 0 ? Number(v) : null)
@@ -103,6 +107,12 @@ function Display({ season, code, team, demo }: { season: number; code: string; t
     season, code, refresh: prefs.refresh, proxy: prefs.proxy, nexusKey: prefs.nexusKey, nexusEvent: prefs.nexusEvent, demo,
   })
   const now = useNow(1000)
+  setTimeLanguage(prefs.language)
+  const t = (s: string, vars?: Record<string, string | number>) => translate(prefs.language, s, vars)
+  useEffect(() => {
+    document.documentElement.lang = prefs.language
+    return () => { document.documentElement.lang = 'en' }
+  }, [prefs.language])
   const systemReduced = useMedia('(prefers-reduced-motion: reduce)')
   const reducedMotion = systemReduced || prefs.motion === 'reduce'
 
@@ -120,7 +130,7 @@ function Display({ season, code, team, demo }: { season: number; code: string; t
 
   const ctx: DisplayCtx = { snapshot, team, prefs, now, timing, queue, ours, onField, timeZone, oprRanks: ranks, watch, reducedMotion }
 
-  const announcement = useAnnouncements(snapshot, team, queue?.kind ?? null, queue?.match?.longLabel ?? null, hasData)
+  const announcement = useAnnouncements(snapshot, team, queue?.kind ?? null, queue?.match?.longLabel ?? null, hasData, prefs.language)
   const nexusNews = useNexusNews(snapshot.nexus ?? null)
   useWakeLock(prefs.keepAwake)
   const fullscreen = useFullscreen()
@@ -130,8 +140,8 @@ function Display({ season, code, team, demo }: { season: number; code: string; t
   const title = prefs.displayName.trim() || teamInfo?.name || (team != null ? `Team ${team}` : snapshot.event?.name ?? code)
   const eventName = snapshot.event?.name ?? code
   const place = [snapshot.event?.venue, snapshot.event?.city, snapshot.event?.state].filter(Boolean).join(', ')
-  const field = fieldStatus(snapshot, timing, now, timeZone, prefs)
-  const nx = snapshot.nexus?.nowQueuing ? nexusField(snapshot.nexus) : null
+  const field = fieldStatus(snapshot, timing, now, timeZone, prefs, t)
+  const nx = snapshot.nexus?.nowQueuing ? nexusField(snapshot.nexus, t) : null
   const gridFor = (widths: number[]) => widths.map(w => `minmax(0, ${w}fr)`).join(' ')
   const pager = usePages(prefs, queue?.kind ?? null, settingsOpen)
 
@@ -154,14 +164,37 @@ function Display({ season, code, team, demo }: { season: number; code: string; t
       case 'message': return setRemoteMessage(c.text)
       case 'clear': return setRemoteMessage('')
       case 'video': return void window.dispatchEvent(new CustomEvent(VIDEO_COMMAND, { detail: { action: c.action, value: c.value } }))
+      case 'battery': {
+        const name = prefsRef.current.batteries[c.i]
+        return name ? setBatteryStatus(team, name, c.status) : undefined
+      }
+      case 'layout': {
+        if (c.from === screenId()) return
+        const incoming = decodePrefs(c.prefs, team)
+        if (!incoming) return
+        // Keep what belongs to this device: its Nexus key, its proxy and an uploaded logo.
+        const cur = prefsRef.current
+        updatePrefs(sanitizePrefs({ ...incoming, nexusKey: cur.nexusKey, proxy: cur.proxy, logo: incoming.logo || cur.logo }, team))
+        return setNotice(translate(cur.language, 'Layout updated from another linked screen.'))
+      }
     }
   }
+  const batteryLog = useBatteryLog(team).log
+  const pitSlots = usePitSlots(ctx)
+  const pit = prefs.pitRemind > 0 ? pitAlert(pitSlots) : null
+  useChimeOnChange(prefs.queueChime, pit ? `${pit.title}@${pit.start}` : null)
   const videoState = useVideoState()
   useQueueChime(prefs.queueChime, queue?.kind ?? null)
   const remote = useRemote(prefs.proxy, {
     name: team != null ? `${team} · ${title}` : title, event: eventName, page: pager.page + 1, pages: pager.pages.length,
     paused: pager.paused, held: pager.held, theme: prefs.theme, textSize: prefs.textSize, message: remoteMessage, video: videoState,
+    batteries: batteriesOf(prefs.batteries, batteryLog, now, prefs.chargeMinutes).map(b => ({ name: b.name, status: b.status })),
+    language: prefs.language,
   }, onRemote)
+  const sendLayout = async () => {
+    if (!remote.room || !remote.base) throw new Error('The phone remote is off')
+    await sendCommand(remote.base, remote.room, { cmd: 'layout', prefs: encodePrefs(prefsRef.current, team), from: screenId() })
+  }
 
   useEffect(() => {
     document.title = `${team != null ? `${team} · ` : ''}${eventName} · PulseDash`
@@ -176,7 +209,7 @@ function Display({ season, code, team, demo }: { season: number; code: string; t
   }
   const changeEventHref = `/?season=${season}${team != null && !demo ? `&team=${team}` : ''}`
 
-  const stale = staleness(snapshot.sources, restoredAt, now)
+  const stale = staleness(snapshot.sources, restoredAt, now, t)
   const allSources = [snapshot.sources.ftcscout, snapshot.sources.ftcEvents, nexusStatus, epaStatus, ...(remote.status === 'off' ? [] : [{ state: remote.status }])]
   const sourcesOk = allSources.every(x => x.state === 'off' || x.state === 'ok')
   const newestUpdate = Math.max(0, ...[snapshot.sources.ftcscout, snapshot.sources.ftcEvents, nexusStatus, epaStatus].map(x => (x.state === 'ok' && x.at) || 0)) || null
@@ -184,10 +217,11 @@ function Display({ season, code, team, demo }: { season: number; code: string; t
     .map(([n, x]) => `${n}: ${(x as SourceStatus).state}`).join(' · ')
 
   return (
+    <LanguageContext.Provider value={prefs.language}>
     <div className={`display ${cursorHidden ? 'cursor-hidden' : ''}`}>
-      <a className="skip-link" href="#dashboard">Skip to the dashboard</a>
+      <a className="skip-link" href="#dashboard">{t('Skip to the dashboard')}</a>
       <header className="d-header">
-        <Link className="d-brand" href={changeEventHref} aria-label="PulseDash: change event or team">
+        <Link className="d-brand" href={changeEventHref} aria-label={t('PulseDash: change event or team')}>
           <PulseLogo size={30} />
           <span>PulseDash</span>
         </Link>
@@ -199,39 +233,45 @@ function Display({ season, code, team, demo }: { season: number; code: string; t
           {team != null ? <span className="num-big" aria-hidden>{team}</span> : null}
           <div className="who">
             <strong>{team != null ? title : eventName}</strong>
-            <span>{team != null ? eventName : place || seasonLabel(season)}{team != null && place ? ` · ${place}` : ''}{demo ? ' · Demo data' : ''}</span>
+            <span>{team != null ? eventName : place || seasonLabel(season)}{team != null && place ? ` · ${place}` : ''}{demo ? ` · ${t('Demo data')}` : ''}</span>
           </div>
         </div>
-        {prefs.showField ? <div className="d-field" role="group" aria-label="Field status">
-          <span className="k">{nx ? 'On field · Nexus' : field.k}</span>
+        {prefs.showField ? <div className="d-field" role="group" aria-label={t('Field status')}>
+          <span className="k">{nx ? t('On field · Nexus') : field.k}</span>
           <span className="v">{nx ? nx.onField : field.v}</span>
-          {nx ? <span className="s">Queuing {nx.queuing}{nx.delay ? ` · ${nx.delay}` : ''}</span> : field.s ? <span className="s">{field.s}</span> : null}
+          {nx ? <span className="s">{t('Queuing {match}', { match: nx.queuing })}{nx.delay ? ` · ${nx.delay}` : ''}</span> : field.s ? <span className="s">{field.s}</span> : null}
         </div> : null}
-        {prefs.showClock ? <time className="d-clock" dateTime={new Date(now).toISOString()} aria-label={`Time at the event: ${formatClock(now, timeZone, prefs.clock)}`}>
+        {prefs.showClock ? <time className="d-clock" dateTime={new Date(now).toISOString()} aria-label={t('Time at the event: {time}', { time: formatClock(now, timeZone, prefs.clock) })}>
           {formatClock(now, timeZone, prefs.clock)}
         </time> : null}
         <div className="d-actions">
-          <button type="button" className="icon-btn optional" onClick={refreshNow} aria-label="Refresh now" title="Refresh now"><RefreshIcon /></button>
-          <button type="button" className="icon-btn optional" onClick={fullscreen.toggle} aria-pressed={fullscreen.active} aria-label="Full screen" title="Full screen">
+          <button type="button" className="icon-btn optional" onClick={refreshNow} aria-label={t('Refresh now')} title={t('Refresh now')}><RefreshIcon /></button>
+          <button type="button" className="icon-btn optional" onClick={fullscreen.toggle} aria-pressed={fullscreen.active} aria-label={t('Full screen')} title={t('Full screen')}>
             {fullscreen.active ? <ShrinkIcon /> : <ExpandIcon />}
           </button>
-          <button type="button" className="icon-btn" onClick={() => setSettingsOpen(true)} aria-haspopup="dialog" aria-label="Settings" title="Settings"><SettingsIcon /></button>
+          <button type="button" className="icon-btn" onClick={() => setSettingsOpen(true)} aria-haspopup="dialog" aria-label={t('Settings')} title={t('Settings')}><SettingsIcon /></button>
         </div>
       </header>
 
+      {pit ? (
+        <div className={`banner pit-alert ${pit.state}`} role="status">
+          <strong>{pit.state === 'now' ? t('Now: {what}', { what: pit.title }) : t('{what} at {time}', { what: pit.title, time: formatClock(pit.start, timeZone, prefs.clock) })}</strong>
+          <span>{pit.state === 'now' ? t('Until {time}', { time: formatClock(pit.end, timeZone, prefs.clock) }) : t('Starts {when}', { when: formatRelative(pit.start, now) })}</span>
+        </div>
+      ) : null}
       {stale || notice ? (
         <div className="banner" role="status">
           <span>{stale ?? notice}</span>
-          {notice && !stale ? <button type="button" className="btn ghost small" onClick={() => setNotice('')}>Dismiss</button> : null}
+          {notice && !stale ? <button type="button" className="btn ghost small" onClick={() => setNotice('')}>{t('Dismiss')}</button> : null}
         </div>
       ) : null}
 
       <main id="dashboard" className="d-main" tabIndex={-1}>
-        <h1 className="sr-only">{team != null ? `Pit display for team ${team}, ${title}, at ${eventName}` : `Pit display for ${eventName}`}</h1>
+        <h1 className="sr-only">{team != null ? t('Pit display for team {team}, {name}, at {event}', { team, name: title, event: eventName }) : t('Pit display for {event}', { event: eventName })}</h1>
         {remoteMessage ? (
           <div className="remote-msg" role="status">
             <span>{remoteMessage}</span>
-            <button type="button" className="btn ghost small" onClick={() => setRemoteMessage('')}>Clear<span className="sr-only"> message</span></button>
+            <button type="button" className="btn ghost small" onClick={() => setRemoteMessage('')}>{t('Clear')}<span className="sr-only"> {t('message')}</span></button>
           </div>
         ) : null}
         {!hasData ? (
@@ -240,11 +280,11 @@ function Display({ season, code, team, demo }: { season: number; code: string; t
           pager.pages.map((page, p) => (
             // Every page stays mounted so streams and 3D views don't restart on each turn.
             <div className="d-columns" key={p} hidden={p !== pager.page} style={{ gridTemplateColumns: gridFor(widthsOf(prefs, p)) } as CSSProperties}
-              aria-label={pager.pages.length > 1 ? `Page ${p + 1} of ${pager.pages.length}` : undefined} role={pager.pages.length > 1 ? 'group' : undefined}>
+              aria-label={pager.pages.length > 1 ? t('Page {n} of {total}', { n: p + 1, total: pager.pages.length }) : undefined} role={pager.pages.length > 1 ? 'group' : undefined}>
               {page.map((col, i) => (
-                <div className="d-col" key={i}>
+                <Column key={i} label={t('Column {n}', { n: i + 1 })}>
                   {col.map(id => <Widget key={id} id={id} ctx={ctx} />)}
-                </div>
+                </Column>
               ))}
             </div>
           ))
@@ -254,35 +294,35 @@ function Display({ season, code, team, demo }: { season: number; code: string; t
       {prefs.footer !== 'hidden' || !sourcesOk ? <footer className="d-footer">
         {/* All sources fine: one quiet line. Any problem: every source, so it can be fixed (even with the footer hidden). */}
         {sourcesOk && prefs.footer !== 'full' ? null : sourcesOk ? (
-          <div className="sources" aria-label="Data sources" title={sourceSummary}>
-            <span className="src ok">Live data · updated {formatDuration(now - (newestUpdate ?? now))} ago</span>
-            {remote.status === 'ok' ? <span className="src ok">Phone remote on</span> : null}
+          <div className="sources" aria-label={t('Data sources')} title={sourceSummary}>
+            <span className="src ok">{t('Live data · updated {d} ago', { d: formatDuration(now - (newestUpdate ?? now)) })}</span>
+            {remote.status === 'ok' ? <span className="src ok">{remote.screens > 1 ? t('Phone remote on · {n} linked screens', { n: remote.screens }) : t('Phone remote on')}</span> : null}
           </div>
         ) : (
-          <div className="sources" aria-label="Data sources">
+          <div className="sources" aria-label={t('Data sources')}>
             <SourceLabel name="FTCScout" status={snapshot.sources.ftcscout} now={now} />
             <SourceLabel name="FTC Events" status={snapshot.sources.ftcEvents} now={now} />
             <SourceLabel name="Nexus" status={nexusStatus} now={now} />
             <SourceLabel name="EPA" status={epaStatus} now={now} />
-            {remote.status !== 'off' ? <span className={`src ${remote.status}`}>Phone remote: {remote.status === 'ok' ? 'on' : 'can’t reach the relay'}</span> : null}
-            {snapshot.provenance.matches ? <span>Schedule from {snapshot.provenance.matches === 'ftcEvents' ? 'FTC Events' : 'FTCScout'}</span> : null}
+            {remote.status !== 'off' ? <span className={`src ${remote.status}`}>{remote.status === 'ok' ? t('Phone remote on') : t('Phone remote: can’t reach the relay')}</span> : null}
+            {snapshot.provenance.matches ? <span>{t('Schedule from {source}', { source: snapshot.provenance.matches === 'ftcEvents' ? 'FTC Events' : 'FTCScout' })}</span> : null}
           </div>
         )}
         {pager.pages.length > 1 && prefs.footer !== 'hidden' ? (
-          <div className="pager" role="group" aria-label="Pages">
-            <button type="button" className="btn ghost small" onClick={pager.prev} aria-label="Previous page">‹</button>
-            <span className="num">Page {pager.page + 1} of {pager.pages.length}</span>
-            <button type="button" className="btn ghost small" onClick={pager.next} aria-label="Next page">›</button>
-            {pager.held ? <span className="badge soon">Held for your match</span> : (
+          <div className="pager" role="group" aria-label={t('Pages')}>
+            <button type="button" className="btn ghost small" onClick={pager.prev} aria-label={t('Previous page')}>‹</button>
+            <span className="num">{t('Page {n} of {total}', { n: pager.page + 1, total: pager.pages.length })}</span>
+            <button type="button" className="btn ghost small" onClick={pager.next} aria-label={t('Next page')}>›</button>
+            {pager.held ? <span className="badge soon">{t('Held for your match')}</span> : (
               <button type="button" className="btn ghost small" aria-pressed={pager.paused} onClick={() => pager.setPaused(!pager.paused)}>
-                {pager.paused ? 'Resume rotating' : 'Pause rotating'}
+                {pager.paused ? t('Resume rotating') : t('Pause rotating')}
               </button>
             )}
           </div>
         ) : null}
         {prefs.footer === 'full' ? <span className="where">
-          <span>{code} · {seasonLabel(season)} season</span>
-          {!demo ? <a href={`https://bigbossg13.github.io/pulsepoint/#season=${season}&event=${encodeURIComponent(code)}`} target="_blank" rel="noopener">On the map ↗</a> : null}
+          <span>{t('{code} · {season} season', { code, season: seasonLabel(season) })}</span>
+          {!demo ? <a href={`https://bigbossg13.github.io/pulsepoint/#season=${season}&event=${encodeURIComponent(code)}`} target="_blank" rel="noopener">{t('On the map')} ↗</a> : null}
         </span> : null}
       </footer> : null}
 
@@ -301,7 +341,34 @@ function Display({ season, code, team, demo }: { season: number; code: string; t
         ftcEvents={snapshot.sources.ftcEvents}
         onSwitchTeam={switchTeam}
         changeEventHref={changeEventHref}
+        linkedScreens={remote.status === 'ok' ? remote.screens : 0}
+        onSendLayout={sendLayout}
       />
+    </div>
+    </LanguageContext.Provider>
+  )
+}
+
+/**
+ * A column of widgets. When its widgets don't fit and it scrolls, it becomes a
+ * labelled tab stop so keyboard users can scroll it too.
+ */
+function Column({ label, children }: { label: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [scrolls, setScrolls] = useState(false)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const check = () => setScrolls(el.scrollHeight > el.clientHeight + 1)
+    check()
+    const ro = new ResizeObserver(check)
+    ro.observe(el)
+    for (const c of Array.from(el.children)) ro.observe(c)
+    return () => ro.disconnect()
+  }, [children])
+  return (
+    <div ref={ref} className="d-col" tabIndex={scrolls ? 0 : undefined} role={scrolls ? 'region' : undefined} aria-label={scrolls ? label : undefined}>
+      {children}
     </div>
   )
 }

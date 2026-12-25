@@ -3,6 +3,7 @@
 // code that only this device and the phones that scanned its code know.
 import { DEFAULT_PROXY } from './ftcevents'
 import type { TextSize, Theme } from './settings'
+import type { BatteryStatus } from './batteries'
 
 export const ROOM = /^[a-z0-9]{12}$/
 const KEY = 'pulsedash:remote'
@@ -29,6 +30,9 @@ export type RemoteCommand =
   | { cmd: 'theme'; value: Theme }
   | { cmd: 'text'; value: TextSize }
   | { cmd: 'message'; text: string }
+  | { cmd: 'battery'; i: number; status: BatteryStatus }
+  /** Another linked screen's layout and settings, as a share-link string. */
+  | { cmd: 'layout'; prefs: string; from: string }
 
 /** What the display reports to the phone. */
 export interface RemoteState {
@@ -43,6 +47,24 @@ export interface RemoteState {
   message: string
   /** The Video widget, when one is on the display. */
   video?: VideoState | null
+  /** The battery tracker, when the team has named batteries. */
+  batteries?: { name: string; status: BatteryStatus }[]
+  language?: 'en' | 'es'
+}
+
+const SCREEN_KEY = 'pulsedash:screen'
+
+/** A random id for this display, so linked screens can tell each other apart. */
+export function screenId(): string {
+  try {
+    const v = localStorage.getItem(SCREEN_KEY)
+    if (v && /^[a-z0-9]{6,16}$/.test(v)) return v
+    const id = newRoomCode().slice(0, 10)
+    localStorage.setItem(SCREEN_KEY, id)
+    return id
+  } catch {
+    return 'display'
+  }
 }
 
 export function newRoomCode(): string {
@@ -95,9 +117,9 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
   return body as T
 }
 
-export function syncDisplay(base: string, room: string, after: number | null, state: RemoteState) {
-  return call<{ seq: number; cmds: (RemoteCommand & { seq: number })[]; phoneAt: number; now: number }>(
-    `${base}/remote/${room}/sync`, { method: 'POST', body: JSON.stringify({ after, state }) },
+export function syncDisplay(base: string, room: string, after: number | null, state: RemoteState, screen: string) {
+  return call<{ seq: number; cmds: (RemoteCommand & { seq: number })[]; phoneAt: number; screens?: number; now: number }>(
+    `${base}/remote/${room}/sync`, { method: 'POST', body: JSON.stringify({ after, state, screen }) },
   )
 }
 
@@ -106,5 +128,5 @@ export function sendCommand(base: string, room: string, cmd: RemoteCommand) {
 }
 
 export function viewRoom(base: string, room: string) {
-  return call<{ state: RemoteState | null; stateAt: number | null; now: number }>(`${base}/remote/${room}`)
+  return call<{ state: RemoteState | null; stateAt: number | null; screens?: number; now: number }>(`${base}/remote/${room}`)
 }

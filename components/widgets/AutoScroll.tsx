@@ -2,6 +2,7 @@
 // Slowly scrolls a long widget body so a mounted screen shows every row,
 // pausing on hover or focus; with reduced motion it flips a page at a time.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useT } from '@/lib/i18n'
 
 export function AutoScroll({ enabled, reduced, focusable, labelledBy, anchor = null, children }: {
   enabled: boolean
@@ -13,6 +14,7 @@ export function AutoScroll({ enabled, reduced, focusable, labelledBy, anchor = n
   anchor?: string | null
   children: ReactNode
 }) {
+  const tr = useT()
   const ref = useRef<HTMLDivElement>(null)
   const hold = useRef(false)
   const [below, setBelow] = useState(0)
@@ -118,7 +120,7 @@ export function AutoScroll({ enabled, reduced, focusable, labelledBy, anchor = n
       >
         {children}
       </div>
-      {below ? <p className="more-below" aria-hidden>+{below} more below</p> : null}
+      {below ? <p className="more-below" aria-hidden>{tr('+{n} more below', { n: below })}</p> : null}
     </>
   )
 }

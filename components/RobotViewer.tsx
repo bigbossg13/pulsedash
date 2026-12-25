@@ -3,6 +3,7 @@
 // when this mounts, so displays without the Robot widget never download them.
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { CadFormat } from '@/lib/cad'
+import { useT } from '@/lib/i18n'
 
 export type CadSource =
   | { kind: 'blob'; data: Blob; format: CadFormat; name: string }
@@ -20,6 +21,7 @@ export default function RobotViewer({ source, color, spin, label }: {
   /** Accessible description of what the model shows. */
   label: string
 }) {
+  const tr = useT()
   const host = useRef<HTMLDivElement>(null)
   const handle = useRef<Handle | null>(null)
   const spinRef = useRef(spin)
@@ -166,8 +168,8 @@ export default function RobotViewer({ source, color, spin, label }: {
       tabIndex={0}
       onKeyDown={onKey}
     >
-      {state === 'loading' ? <p className="robot-msg">Loading the robot model…</p> : null}
-      {state === 'error' ? <p className="robot-msg notice error" role="alert">Couldn’t show this model: {error}</p> : null}
+      {state === 'loading' ? <p className="robot-msg">{tr('Loading the robot model…')}</p> : null}
+      {state === 'error' ? <p className="robot-msg notice error" role="alert">{tr('Couldn’t show this model: {error}', { error })}</p> : null}
     </div>
   )
 }

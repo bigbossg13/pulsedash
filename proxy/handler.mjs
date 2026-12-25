@@ -21,7 +21,8 @@ const PATH = /^\/v2\.0\/\d{4}\/(events|teams|schedule|rankings|alliances|scores|
 const PARAMS = new Set(['eventCode', 'teamNumber', 'page', 'tournamentLevel', 'start', 'end', 'matchNumber'])
 const MAX_ENTRIES = 500
 const REMOTE_PATH = /^\/remote\/([a-z0-9]{12})(?:\/(cmd|sync))?$/
-const MAX_BODY = 4096
+// Room for a linked screen's layout (a share-link string); everything else is far smaller.
+const MAX_BODY = 16384
 
 function corsHeaders(origin, allowed) {
   if (allowed.includes('*')) return { 'access-control-allow-origin': '*' }
@@ -60,7 +61,7 @@ export function createHandler({ username, token, nexusKey, allowedOrigins = '*',
         return json({ error: 'Send JSON' }, 400, headers)
       }
       if (!body || typeof body !== 'object') return json({ error: 'Send a JSON object' }, 400, headers)
-      msg = op === 'cmd' ? { op, cmd: body } : { op, after: body.after, state: body.state }
+      msg = op === 'cmd' ? { op, cmd: body } : { op, after: body.after, state: body.state, screen: body.screen }
     }
     try {
       const r = await remote(room, msg, now())

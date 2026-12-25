@@ -1,6 +1,7 @@
 import { isSafeCadUrl } from './cad'
 import { MAX_QR, isSafeQrUrl, type QrItem } from './qr'
 import { isHttpsUrl } from './url'
+import { MAX_BATTERIES } from './batteries'
 
 // Display preferences. Each team keeps its own profile on the device
 // (localStorage, keyed by team number) and can move it to another screen
@@ -10,7 +11,7 @@ import { isHttpsUrl } from './url'
 export const WIDGET_IDS = [
   'next-match', 'team-status', 'match-preview', 'our-schedule', 'last-result',
   'rankings', 'upcoming', 'alliances', 'checklist', 'message', 'announcements', 'robot', 'livestream', 'bracket', 'qr',
-  'video', 'slides', 'sponsors',
+  'video', 'slides', 'sponsors', 'pit-schedule', 'batteries', 'opponents', 'trend', 'specs',
 ] as const
 export type WidgetId = (typeof WIDGET_IDS)[number]
 
@@ -39,6 +40,28 @@ export interface SlideLink {
   caption: string
 }
 export const MAX_SLIDE_LINKS = 20
+
+export const PIT_KINDS = ['judging', 'inspection', 'practice', 'photo', 'meeting', 'other'] as const
+export type PitKind = (typeof PIT_KINDS)[number]
+/** Something the team has to be at that isn't a match. Times are wall-clock times at the event. */
+export interface PitItem {
+  kind: PitKind
+  /** Shown instead of the kind's name when set, e.g. "Judging: Innovate". */
+  label: string
+  /** YYYY-MM-DD, or empty for every day of the event. */
+  day: string
+  /** HH:MM, 24-hour. */
+  time: string
+  /** How long it lasts, in minutes. */
+  minutes: number
+}
+export const MAX_PIT_ITEMS = 16
+export interface SpecItem {
+  label: string
+  value: string
+}
+export const MAX_SPECS = 12
+export type Language = 'en' | 'es'
 
 export interface PitPrefs {
   v: 1
@@ -115,6 +138,18 @@ export interface PitPrefs {
   autoScroll: boolean
   keepAwake: boolean
   hideCursor: boolean
+  /** Judging, inspection and other pit appointments. */
+  pitSchedule: PitItem[]
+  /** Minutes before a pit appointment to show the reminder (and chime). */
+  pitRemind: number
+  /** Battery names for the battery tracker. */
+  batteries: string[]
+  /** Minutes a battery takes to charge, for the "probably full" hint. */
+  chargeMinutes: number
+  /** Robot spec card: drivetrain, mechanisms, auto routines... */
+  specs: SpecItem[]
+  /** Language of the display and the phone remote. */
+  language: Language
 }
 
 export interface LayoutPreset {
@@ -203,6 +238,12 @@ export const DEFAULT_PREFS: PitPrefs = {
   autoScroll: true,
   keepAwake: true,
   hideCursor: true,
+  pitSchedule: [],
+  pitRemind: 10,
+  batteries: [],
+  chargeMinutes: 45,
+  specs: [],
+  language: 'en',
 }
 
 export function defaultPrefs(team: number | null): PitPrefs {
@@ -352,6 +393,34 @@ export function sanitizePrefs(input: unknown, team: number | null = null): PitPr
     autoScroll: bool(p.autoScroll, d.autoScroll),
     keepAwake: bool(p.keepAwake, d.keepAwake),
     hideCursor: bool(p.hideCursor, d.hideCursor),
+    pitSchedule: Array.isArray(p.pitSchedule) ? p.pitSchedule.map(sanitizePitItem).filter((i): i is PitItem => i != null).slice(0, MAX_PIT_ITEMS) : d.pitSchedule,
+    pitRemind: clampInt(p.pitRemind, 0, 60, d.pitRemind),
+    batteries: Array.isArray(p.batteries)
+      ? [...new Set(p.batteries.map(b => text(b, 24).trim()).filter(Boolean))].slice(0, MAX_BATTERIES)
+      : d.batteries,
+    chargeMinutes: clampInt(p.chargeMinutes, 10, 240, d.chargeMinutes),
+    specs: Array.isArray(p.specs)
+      ? p.specs
+        .filter((x): x is SpecItem => !!x && typeof x === 'object')
+        .map(x => ({ label: text(x.label, 40).trim(), value: text(x.value, 200).trim() }))
+        .filter(x => x.label || x.value)
+        .slice(0, MAX_SPECS)
+      : d.specs,
+    language: oneOf(p.language, ['en', 'es'], d.language),
+  }
+}
+
+function sanitizePitItem(v: unknown): PitItem | null {
+  if (!v || typeof v !== 'object') return null
+  const i = v as Record<string, unknown>
+  const time = typeof i.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(i.time) ? i.time : null
+  if (!time) return null
+  return {
+    kind: oneOf(i.kind, PIT_KINDS, 'other'),
+    label: text(i.label, 60).trim(),
+    day: typeof i.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(i.day) ? i.day : '',
+    time,
+    minutes: clampInt(i.minutes, 0, 480, 15),
   }
 }
 

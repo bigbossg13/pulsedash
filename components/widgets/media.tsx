@@ -7,6 +7,7 @@ import { PauseIcon, PlayIcon } from '../icons'
 import { parseVideoList } from '@/lib/video'
 import { useMediaList, type MediaKind } from '@/lib/media'
 import { VIDEO_COMMAND, VIDEO_STATE, type VideoAction, type VideoState } from '@/lib/remote'
+import { useT } from '@/lib/i18n'
 
 // ── Video (YouTube player) ───────────────────────────────────────────────────
 
@@ -68,6 +69,7 @@ function loadYouTube(): Promise<YTApi> {
 }
 
 export function Video({ ctx }: { ctx: DisplayCtx }) {
+  const tr = useT()
   const list = parseVideoList(ctx.prefs.videos)
   const key = list.playlist ?? list.videos.join(',')
   const host = useRef<HTMLDivElement>(null)
@@ -170,24 +172,24 @@ export function Video({ ctx }: { ctx: DisplayCtx }) {
 
   if (!key) {
     return (
-      <Empty title="Add your videos">
-        <span>Paste YouTube links or a playlist in Settings → Widget content. They loop, muted until you turn the sound on.</span>
+      <Empty title={tr('Add your videos')}>
+        <span>{tr('Paste YouTube links or a playlist in Settings → Widget content. They loop, muted until you turn the sound on.')}</span>
       </Empty>
     )
   }
   return (
     <div className="video">
       <div className="video-frame" ref={host} />
-      {error ? <p className="notice error" role="alert">{error}</p> : null}
-      <div className="video-controls" role="group" aria-label="Video controls">
+      {error ? <p className="notice error" role="alert">{tr(error)}</p> : null}
+      <div className="video-controls" role="group" aria-label={tr('Video controls')}>
         <button type="button" className="btn ghost small" onClick={() => act(state.playing ? 'pause' : 'play')}>
-          {state.playing ? <PauseIcon size={16} /> : <PlayIcon size={16} />}{state.playing ? 'Pause' : 'Play'}
+          {state.playing ? <PauseIcon size={16} /> : <PlayIcon size={16} />}{state.playing ? tr('Pause') : tr('Play')}
         </button>
-        {list.playlist || list.videos.length > 1 ? <button type="button" className="btn ghost small" onClick={() => act('next')}>Next video</button> : null}
+        {list.playlist || list.videos.length > 1 ? <button type="button" className="btn ghost small" onClick={() => act('next')}>{tr('Next video')}</button> : null}
         <button type="button" className="btn ghost small" aria-pressed={!state.muted} onClick={() => act(state.muted ? 'unmute' : 'mute')}>
-          {state.muted ? 'Sound on' : 'Sound off'}
+          {state.muted ? tr('Sound on') : tr('Sound off')}
         </button>
-        <span className="video-title muted" aria-live="off">{ducked && !state.muted ? 'Quieter while it’s time to queue · ' : ''}{state.title}</span>
+        <span className="video-title muted" aria-live="off">{ducked && !state.muted ? `${tr('Quieter while it’s time to queue')} · ` : ''}{state.title}</span>
       </div>
     </div>
   )
@@ -218,28 +220,29 @@ function useTicker(count: number, seconds: number, running: boolean) {
 }
 
 export function Photos({ ctx }: { ctx: DisplayCtx }) {
+  const tr = useT()
   const slides = useSlides(ctx, 'photo')
   const [paused, setPaused] = useState(false)
   const { at, go } = useTicker(slides?.length ?? 0, ctx.prefs.slideSeconds, !paused)
   if (!slides) return null
   if (!slides.length) {
-    return <Empty title="Add your photos"><span>Upload team photos, or link to them, in Settings → Widget content.</span></Empty>
+    return <Empty title={tr('Add your photos')}><span>{tr('Upload team photos, or link to them, in Settings → Widget content.')}</span></Empty>
   }
   const s = slides[at]
   return (
     <div className="slides">
       <figure className={`slide fit-${ctx.prefs.slideFit}`}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img key={s.src} src={s.src} alt={s.caption || `Team photo ${at + 1}`} className={ctx.reducedMotion ? '' : 'fade-in'} />
+        <img key={s.src} src={s.src} alt={s.caption || tr('Team photo {n}', { n: at + 1 })} className={ctx.reducedMotion ? '' : 'fade-in'} />
         {s.caption ? <figcaption>{s.caption}</figcaption> : null}
       </figure>
       {slides.length > 1 ? (
-        <div className="slide-controls" role="group" aria-label="Slideshow">
-          <button type="button" className="btn ghost small" onClick={() => go(at - 1)} aria-label="Previous photo">‹</button>
+        <div className="slide-controls" role="group" aria-label={tr('Slideshow')}>
+          <button type="button" className="btn ghost small" onClick={() => go(at - 1)} aria-label={tr('Previous photo')}>‹</button>
           <span className="num">{at + 1} / {slides.length}</span>
-          <button type="button" className="btn ghost small" onClick={() => go(at + 1)} aria-label="Next photo">›</button>
+          <button type="button" className="btn ghost small" onClick={() => go(at + 1)} aria-label={tr('Next photo')}>›</button>
           <button type="button" className="btn ghost small" aria-pressed={paused} onClick={() => setPaused(p => !p)}>
-            {paused ? <PlayIcon size={16} /> : <PauseIcon size={16} />}{paused ? 'Play' : 'Pause'}
+            {paused ? <PlayIcon size={16} /> : <PauseIcon size={16} />}{paused ? tr('Play') : tr('Pause')}
           </button>
         </div>
       ) : null}
@@ -273,6 +276,7 @@ function useLogoGrid(present: boolean) {
 }
 
 export function Sponsors({ ctx }: { ctx: DisplayCtx }) {
+  const tr = useT()
   const logos = useSlides(ctx, 'sponsor')
   const [paused, setPaused] = useState(false)
   const { ref, cols, rows } = useLogoGrid(!!logos?.length)
@@ -280,7 +284,7 @@ export function Sponsors({ ctx }: { ctx: DisplayCtx }) {
   const pages = logos ? Math.max(1, Math.ceil(logos.length / perPage)) : 1
   const { at } = useTicker(pages, ctx.prefs.slideSeconds, !paused)
   if (logos && !logos.length) {
-    return <Empty title="Thank your sponsors"><span>Upload sponsor logos in Settings → Widget content.</span></Empty>
+    return <Empty title={tr('Thank your sponsors')}><span>{tr('Upload sponsor logos in Settings → Widget content.')}</span></Empty>
   }
   const shown = (logos ?? []).slice(at * perPage, (at + 1) * perPage)
   // Fewer logos than spaces: use fewer, bigger tiles.
@@ -293,16 +297,16 @@ export function Sponsors({ ctx }: { ctx: DisplayCtx }) {
           <li key={l.src}>
             {/* The visible name below is the logo's name for screen readers too. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={l.src} alt={l.caption ? '' : `Sponsor ${at * perPage + i + 1}`} />
+            <img src={l.src} alt={l.caption ? '' : tr('Sponsor {n}', { n: at * perPage + i + 1 })} />
             {l.caption ? <span>{l.caption}</span> : null}
           </li>
         ))}
       </ul>
       {pages > 1 ? (
         <div className="slide-controls">
-          <span className="num">Page {at + 1} of {pages}</span>
+          <span className="num">{tr('Page {n} of {total}', { n: at + 1, total: pages })}</span>
           <button type="button" className="btn ghost small" aria-pressed={paused} onClick={() => setPaused(p => !p)}>
-            {paused ? <PlayIcon size={16} /> : <PauseIcon size={16} />}{paused ? 'Play' : 'Pause'}
+            {paused ? <PlayIcon size={16} /> : <PauseIcon size={16} />}{paused ? tr('Play') : tr('Pause')}
           </button>
         </div>
       ) : null}

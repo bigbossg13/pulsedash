@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next'
 import { Atkinson_Hyperlegible, IBM_Plex_Mono, IBM_Plex_Sans, Space_Grotesk } from 'next/font/google'
 import './pulse-tokens.css'
 import './globals.css'
+import ServiceWorker from '@/components/ServiceWorker'
 
 // Same type as PulsePoint, plus Atkinson Hyperlegible as the low-vision option.
 const display = Space_Grotesk({ subsets: ['latin'], weight: ['500', '700'], variable: '--font-display' })
@@ -54,7 +55,7 @@ export default function PitLayout({ children }: { children: React.ReactNode }) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: prefsScript }} />
       </head>
-      <body>{children}</body>
+      <body>{children}<ServiceWorker /></body>
     </html>
   )
 }

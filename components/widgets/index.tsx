@@ -14,6 +14,9 @@ import { NextMatch, TeamStatus, MatchPreview, OurSchedule, LastResult, previewMa
 import { Rankings, Upcoming, Alliances, Announcements, Bracket } from './event'
 import { Checklist, Message, Robot, Livestream, QrCodes, QrCode } from './team'
 import { Video, Photos, Sponsors } from './media'
+import { PitSchedule, Batteries, Specs } from './pit'
+import { Opponents, Trend } from './scouting'
+import { useT } from '@/lib/i18n'
 
 export interface WidgetMeta {
   id: WidgetId
@@ -46,16 +49,22 @@ export const WIDGETS: Record<WidgetId, WidgetMeta> = {
   sponsors: { id: 'sponsors', title: 'Our sponsors', description: 'Sponsor logos on a wall, turning pages when there are many.', needsTeam: false, grow: 1, fills: true },
   bracket: { id: 'bracket', title: 'Playoffs', description: 'Playoff matches with alliance seeds, results and who’s still in.', needsTeam: false, grow: 1.4, scrolls: true },
   qr: { id: 'qr', title: 'Scan me', description: 'QR codes for your website, socials or donations.', needsTeam: false, grow: 1 },
+  'pit-schedule': { id: 'pit-schedule', title: 'Pit schedule', description: 'Judging, inspection and other times, with a reminder before each.', needsTeam: false, grow: 1, scrolls: true },
+  batteries: { id: 'batteries', title: 'Batteries', description: 'Which batteries are charged, charging or in the robot. Change them here or from the phone.', needsTeam: false, grow: 1.1, scrolls: true },
+  opponents: { id: 'opponents', title: 'Partners and opponents', description: 'Rank, ratings, strengths and recent scores of the teams in your next match.', needsTeam: true, grow: 1.6, scrolls: true },
+  trend: { id: 'trend', title: 'Our trend', description: 'Your scores at this event and your EPA at each event this season.', needsTeam: true, grow: 1.3 },
+  specs: { id: 'specs', title: 'Robot specs', description: 'Drivetrain, mechanisms and autos, for judges and visitors.', needsTeam: false, grow: 1, scrolls: true },
   message: { id: 'message', title: 'Welcome', description: 'Your team message and logo for visitors.', needsTeam: false, grow: 1 },
 }
 
 export function Widget({ id, ctx }: { id: WidgetId; ctx: DisplayCtx }) {
+  const tr = useT()
   const meta = WIDGETS[id]
   const opts = ctx.prefs.widgetOpts[id] ?? {}
   const headingId = useId()
   const [paused, setPaused] = useState(false)
   const autoScroll = id === 'rankings' || id === 'upcoming'
-  const title = opts.title?.trim() || (id === 'message' && ctx.prefs.displayName.trim() ? ctx.prefs.displayName.trim() : meta.title)
+  const title = opts.title?.trim() || (id === 'message' && ctx.prefs.displayName.trim() ? ctx.prefs.displayName.trim() : tr(meta.title))
   const preview = id === 'match-preview' ? previewMatch(ctx) : null
   const size = opts.size ?? 'normal'
   const grow = meta.grow * (size === 'tall' ? 2 : size === 'compact' ? 0.5 : 1)
@@ -68,13 +77,13 @@ export function Widget({ id, ctx }: { id: WidgetId; ctx: DisplayCtx }) {
         {preview ? (
           <span className="hint">
             {preview.label}
-            {ctx.team != null && allianceOf(preview, ctx.team) ? ` · you are ${allianceOf(preview, ctx.team)}` : ''}
+            {ctx.team != null && allianceOf(preview, ctx.team) ? ` · ${allianceOf(preview, ctx.team) === 'red' ? tr('you are red') : tr('you are blue')}` : ''}
           </span>
         ) : null}
         {autoScroll && ctx.prefs.autoScroll ? (
           <button type="button" className="btn ghost small" aria-pressed={paused} onClick={() => setPaused(p => !p)}>
             {paused ? <PlayIcon size={16} /> : <PauseIcon size={16} />}
-            {paused ? 'Resume scrolling' : 'Pause scrolling'}
+            {paused ? tr('Resume scrolling') : tr('Pause scrolling')}
           </button>
         ) : null}
       </div>
@@ -106,6 +115,11 @@ function WidgetContent({ id, ctx }: { id: WidgetId; ctx: DisplayCtx }) {
     case 'bracket': return <Bracket ctx={ctx} />
     case 'qr': return <QrCodes ctx={ctx} />
     case 'announcements': return <Announcements ctx={ctx} />
+    case 'pit-schedule': return <PitSchedule ctx={ctx} />
+    case 'batteries': return <Batteries ctx={ctx} />
+    case 'opponents': return <Opponents ctx={ctx} />
+    case 'trend': return <Trend ctx={ctx} />
+    case 'specs': return <Specs ctx={ctx} />
   }
 }
 
