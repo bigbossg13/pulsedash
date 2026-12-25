@@ -104,6 +104,8 @@ export default function SetupClient() {
     for (const e of usable) c[statusOf(e, today)]++
     return c
   }, [usable, today])
+  // Counts only once the list has loaded: "(0)" while loading reads as "no events".
+  const n = (c: number) => events.state === 'ok' ? ` (${c})` : ''
   const activeFilter: Filter = filter ?? (counts.live ? 'now' : 'upcoming')
 
   const results = useMemo(() => {
@@ -220,7 +222,7 @@ export default function SetupClient() {
           <fieldset style={{ flex: '2 1 22rem' }}>
             <legend>Show</legend>
             <div className="seg">
-              {([['now', `Happening now (${counts.live})`], ['upcoming', `Upcoming (${counts.upcoming})`], ['past', `Finished (${counts.past})`], ['all', 'All']] as const).map(([v, label]) => (
+              {([['now', `Happening now${n(counts.live)}`], ['upcoming', `Upcoming${n(counts.upcoming)}`], ['past', `Finished${n(counts.past)}`], ['all', 'All']] as const).map(([v, label]) => (
                 <label key={v}>
                   <input type="radio" name="filter" value={v} checked={activeFilter === v} onChange={() => setFilter(v)} />
                   <span>{label}</span>

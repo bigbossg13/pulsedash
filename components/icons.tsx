@@ -103,3 +103,8 @@ export const TrashIcon = ({ size, className }: P) => (
     <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" />
   </svg>
 )
+export const CloseIcon = ({ size, className }: P) => (
+  <svg {...base(size)} className={className}>
+    <path d="M6 6l12 12M18 6L6 18" />
+  </svg>
+)

@@ -28,10 +28,11 @@ export function AutoScroll({ enabled, reduced, focusable, labelledBy, anchor = n
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {
         const edge = el.getBoundingClientRect().bottom - 4
-        const rows = el.querySelectorAll(':scope tbody > tr, :scope > ul > li, :scope > ol > li, :scope > div > ul > li')
+        const rows = el.querySelectorAll(':scope tbody > tr, :scope > ul > li, :scope > ol > li, :scope > div > ul > li, :scope > .fit > ul > li, :scope > .fit > ol > li, :scope > .fit > div > ul > li')
         let n = 0
         rows.forEach(r => { if (r.getBoundingClientRect().bottom > edge) n++ })
-        setBelow(el.scrollHeight - el.clientHeight > 2 ? n : 0)
+        // -1: cut off, but not a list to count (a card squeezed by its column).
+        setBelow(el.scrollHeight - el.clientHeight > 2 ? n || -1 : 0)
       })
     }
     count()
@@ -109,7 +110,7 @@ export function AutoScroll({ enabled, reduced, focusable, labelledBy, anchor = n
     <>
       <div
         ref={ref}
-        className={`widget-body ${below && (ref.current?.clientHeight ?? 0) > 112 ? 'has-more' : ''}`}
+        className={`widget-body ${below && (ref.current?.clientHeight ?? 0) > 64 ? 'has-more' : ''}`}
         tabIndex={focusable || below ? 0 : undefined}
         role={focusable || below ? 'group' : undefined}
         aria-labelledby={focusable || below ? labelledBy : undefined}
@@ -120,7 +121,7 @@ export function AutoScroll({ enabled, reduced, focusable, labelledBy, anchor = n
       >
         {children}
       </div>
-      {below ? <p className="more-below" aria-hidden>{tr('+{n} more below', { n: below })}</p> : null}
+      {below ? <p className="more-below" aria-hidden>{below > 0 ? tr('+{n} more below', { n: below }) : tr('More below')}</p> : null}
     </>
   )
 }

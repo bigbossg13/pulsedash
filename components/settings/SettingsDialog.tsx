@@ -5,6 +5,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { sanitizePrefs, type PitPrefs } from '@/lib/settings'
 import type { SettingsProps } from './types'
+import { CloseIcon } from '../icons'
 import { LayoutTab } from './LayoutTab'
 import { LookTab } from './LookTab'
 import { TeamTab } from './TeamTab'
@@ -64,7 +65,10 @@ export default function SettingsDialog(props: SettingsProps) {
     >
       <div className="settings-inner">
         <div className="settings-nav">
-          <h2 id={`${baseId}-title`}>Settings</h2>
+          <div className="settings-nav-head">
+            <h2 id={`${baseId}-title`}>Settings</h2>
+            <button type="button" className="btn ghost settings-close" aria-label="Close settings" onClick={onClose}><CloseIcon /></button>
+          </div>
           <div className="settings-tabs" role="tablist" aria-orientation="vertical" aria-labelledby={`${baseId}-title`}>
             {TABS.map((t, i) => (
               <button
@@ -104,7 +108,6 @@ export default function SettingsDialog(props: SettingsProps) {
           </div>
         </div>
       </div>
-      <button type="button" className="sr-only" onClick={onClose}>Close settings</button>
     </dialog>
   )
 }

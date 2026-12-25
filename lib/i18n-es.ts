@@ -230,6 +230,9 @@ export const ES: Record<string, string> = {
 
   // Widget frame
   '+{n} more below': '+{n} más abajo',
+  'More below': 'Más abajo',
+  'e.g. abcd-efgh': 'p. ej. abcd-efgh',
+  'Letters and numbers, shown under the QR code on the display.': 'Letras y números, debajo del código QR en la pantalla.',
   'you are red': 'son rojos',
   'you are blue': 'son azules',
   'Resume scrolling': 'Reanudar el desplazamiento',
@@ -270,7 +273,7 @@ export const ES: Record<string, string> = {
   'no penalties': 'sin penalizaciones',
   'At this event': 'En este evento',
   'Season': 'Temporada',
-  'season #{n} in the world': 'temporada: n.º {n} del mundo',
+  '#{n} worldwide': 'n.º {n} mundial',
   'Season OPR': 'OPR de la temporada',
   '#{n} of {count} in the world': 'n.º {n} de {count} en el mundo',
   '#{n} in the world': 'n.º {n} del mundo',
