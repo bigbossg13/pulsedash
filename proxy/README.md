@@ -77,7 +77,7 @@ FTC_EVENTS_USERNAME=... FTC_EVENTS_TOKEN=... npm run proxy   # http://localhost:
 - For everyone: set the repository **variable** `FTC_EVENTS_PROXY_URL`
   (used when the Cloudflare secrets aren't set). Locally, put
   `NEXT_PUBLIC_FTC_EVENTS_PROXY=http://localhost:8787` in `.env.local`.
-- For one screen: open the display's **Settings → Data** and paste the URL.
+- For one screen: open the display's **Settings → Timing & data → Advanced** and paste the URL.
 
 ## Optional: FTC Nexus
 

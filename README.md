@@ -118,8 +118,17 @@ echo NEXT_PUBLIC_FTC_EVENTS_PROXY=http://localhost:8787 > .env.local
 ### Layout
 
 ```
-app/              setup page (/) and display (/view/)
-components/       display UI: widgets, settings dialog, setup flow
-lib/              data layer: FTCScout + FTC Events clients, merging, timing, settings
-proxy/            FTC Events API proxy (Cloudflare Worker or Node)
+app/                    setup page (/), display (/view/) and phone remote (/remote/)
+components/
+  DisplayClient.tsx     the display: header, widget pages, footer
+  display/              its hooks (rotation, remote, wake lock…) and status pieces
+  widgets/              the widgets: registry + wrapper, then by area
+                        (match, event, team, media) and AutoScroll
+  settings/             the settings dialog: one file per tab, shared fields
+  SetupClient.tsx       pick a season, event and team
+  RemoteClient.tsx      the phone remote
+lib/                    data and logic: FTCScout, FTC Events, Nexus and EPA
+                        clients, merging, timing, settings, on-device storage
+                        (idb, cad, media), image scaling, link checks
+proxy/                  FTC Events proxy + phone-remote relay (Cloudflare Worker or Node)
 ```

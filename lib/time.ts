@@ -94,11 +94,6 @@ export function formatClock(epoch: number | null, timeZone: string | null | unde
   return f.format(new Date(epoch))
 }
 
-export function formatDay(epoch: number, timeZone?: string | null): string {
-  const tz = isValidTimeZone(timeZone) ? timeZone : undefined
-  return new Intl.DateTimeFormat(undefined, { timeZone: tz, weekday: 'short' }).format(new Date(epoch))
-}
-
 /** "Oct 10 – 11, 2026" style range for ISO dates. */
 export function formatDateRange(start: string | null, end: string | null): string {
   if (!start) return 'Date TBA'
