@@ -11,13 +11,15 @@ import { qrPath } from '@/lib/qr'
 import { BRAND_ORANGE } from '@/lib/settings'
 import { DEMO_TEAM } from '@/lib/demo'
 import type { CadSource } from '../RobotViewer'
+import { useT } from '@/lib/i18n'
 
 // three.js is large: only load it when a Robot widget is on screen.
-const RobotViewer = dynamic(() => import('../RobotViewer'), { ssr: false, loading: () => <p className="robot-msg">Loading the 3D viewer…</p> })
+const RobotViewer = dynamic(() => import('../RobotViewer'), { ssr: false, loading: () => <LoadingViewer /> })
 
 // ── Checklist ────────────────────────────────────────────────────────────────
 
 export function Checklist({ ctx }: { ctx: DisplayCtx }) {
+  const tr = useT()
   const items = ctx.prefs.checklist
   // Ticks are kept per match, so the list starts fresh for every match.
   const matchKey = ctx.queue?.match?.key ?? 'general'
@@ -35,11 +37,11 @@ export function Checklist({ ctx }: { ctx: DisplayCtx }) {
     setDone(next)
     try { localStorage.setItem(storageKey, JSON.stringify(next)) } catch { /* ignore */ }
   }
-  if (!items.length) return <Empty title="No checklist items"><span>Add items in Settings → Widget content.</span></Empty>
+  if (!items.length) return <Empty title={tr('No checklist items')}><span>{tr('Add items in Settings → Widget content.')}</span></Empty>
   const count = items.filter((_, i) => done[i]).length
   return (
     <div>
-      <p className="progress-text" aria-live="polite">{count} of {items.length} done{ctx.queue?.match ? ` for ${ctx.queue.match.label}` : ''}</p>
+      <p className="progress-text" aria-live="polite">{ctx.queue?.match ? tr('{n} of {total} done for {match}', { n: count, total: items.length, match: ctx.queue.match.label }) : tr('{n} of {total} done', { n: count, total: items.length })}</p>
       <ul className="checklist">
         {items.map((item, i) => (
           <li key={i}>
@@ -57,14 +59,15 @@ export function Checklist({ ctx }: { ctx: DisplayCtx }) {
 // ── Message ──────────────────────────────────────────────────────────────────
 
 export function Message({ ctx }: { ctx: DisplayCtx }) {
+  const tr = useT()
   const message = ctx.prefs.message.trim()
   const { logo } = ctx.prefs
-  if (!message && !logo) return <Empty title="Add a welcome message"><span>Add a message in Settings → Widget content, and a logo under Team.</span></Empty>
+  if (!message && !logo) return <Empty title={tr('Add a welcome message')}><span>{tr('Add a message in Settings → Widget content, and a logo under Team.')}</span></Empty>
   return (
     <div className="message-card">
       {logo ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={logo} alt={`${ctx.prefs.displayName.trim() || (ctx.team != null ? teamName(ctx, ctx.team) : '') || 'Team'} logo`} />
+        <img src={logo} alt={tr('{name} logo', { name: ctx.prefs.displayName.trim() || (ctx.team != null ? teamName(ctx, ctx.team) : '') || tr('Team') })} />
       ) : null}
       {message ? <p>{message}</p> : null}
     </div>
@@ -75,6 +78,7 @@ export function Message({ ctx }: { ctx: DisplayCtx }) {
 // ── Robot (CAD) ──────────────────────────────────────────────────────────────
 
 export function Robot({ ctx }: { ctx: DisplayCtx }) {
+  const tr = useT()
   const [stored, setStored] = useState<StoredCad | null | undefined>(undefined)
   const [paused, setPaused] = useState(false)
   useEffect(() => {
@@ -98,13 +102,13 @@ export function Robot({ ctx }: { ctx: DisplayCtx }) {
         : null
   if (!source) {
     return (
-      <Empty title="Show off your robot">
-        <span>Export your CAD as GLB, STL, OBJ or 3MF and add it in Settings → Widget content.</span>
+      <Empty title={tr('Show off your robot')}>
+        <span>{tr('Export your CAD as GLB, STL, OBJ or 3MF and add it in Settings → Widget content.')}</span>
       </Empty>
     )
   }
   const caption = ctx.prefs.cadCaption.trim()
-  const who = ctx.prefs.displayName.trim() || (ctx.team != null ? teamName(ctx, ctx.team) : null) || 'the team'
+  const who = ctx.prefs.displayName.trim() || (ctx.team != null ? teamName(ctx, ctx.team) : null) || tr('the team')
   const spin = !paused && !ctx.reducedMotion
   return (
     <div className="robot">
@@ -112,14 +116,14 @@ export function Robot({ ctx }: { ctx: DisplayCtx }) {
         source={source}
         color={ctx.prefs.accent || BRAND_ORANGE}
         spin={spin}
-        label={`3D model of ${who}'s robot${caption ? `: ${caption}` : ''}. Drag or use the arrow keys to turn it, plus and minus to zoom, 0 to reset.`}
+        label={`${tr('3D model of {who}’s robot', { who })}${caption ? `: ${caption}` : ''}. ${tr('Drag or use the arrow keys to turn it, plus and minus to zoom, 0 to reset.')}`}
       />
       <div className="robot-foot">
         {caption ? <p className="robot-caption">{caption}</p> : <span />}
         {!ctx.reducedMotion ? (
           <button type="button" className="btn ghost small" aria-pressed={paused} onClick={() => setPaused(p => !p)}>
             {paused ? <PlayIcon size={16} /> : <PauseIcon size={16} />}
-            {paused ? 'Resume turning' : 'Pause turning'}
+            {paused ? tr('Resume turning') : tr('Pause turning')}
           </button>
         ) : null}
       </div>
@@ -130,19 +134,20 @@ export function Robot({ ctx }: { ctx: DisplayCtx }) {
 // ── Livestream ───────────────────────────────────────────────────────────────
 
 export function Livestream({ ctx }: { ctx: DisplayCtx }) {
+  const tr = useT()
   const url = ctx.prefs.streamUrl || ctx.snapshot.event?.liveStreamUrl || null
   const view = streamView(url, typeof window === 'undefined' ? '' : window.location.hostname)
   if (!view) {
     return (
-      <Empty title="No livestream for this event">
-        <span>When the event posts one it appears here. You can also paste a stream link in Settings → Widget content.</span>
+      <Empty title={tr('No livestream for this event')}>
+        <span>{tr('When the event posts one it appears here. You can also paste a stream link in Settings → Widget content.')}</span>
       </Empty>
     )
   }
   if (view.kind === 'link') {
     return (
-      <Empty title="This stream can’t be shown here">
-        <a className="btn outline" href={view.href} target="_blank" rel="noreferrer">Open the livestream</a>
+      <Empty title={tr('This stream can’t be shown here')}>
+        <a className="btn outline" href={view.href} target="_blank" rel="noreferrer">{tr('Open the livestream')}</a>
       </Empty>
     )
   }
@@ -150,7 +155,7 @@ export function Livestream({ ctx }: { ctx: DisplayCtx }) {
     <div className="stream">
       <iframe
         src={view.src}
-        title={`${ctx.snapshot.event?.name ?? 'Event'} livestream (${view.provider}, muted)`}
+        title={tr('{event} livestream ({provider}, muted)', { event: ctx.snapshot.event?.name ?? tr('Event'), provider: view.provider })}
         allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
         allowFullScreen
         referrerPolicy="strict-origin-when-cross-origin"
@@ -173,19 +178,25 @@ export function QrCode({ text, size = 160, label }: { text: string; size?: numbe
 }
 
 export function QrCodes({ ctx }: { ctx: DisplayCtx }) {
+  const tr = useT()
   const items = ctx.prefs.qrCodes
   if (!items.length) {
-    return <Empty title="Add a QR code"><span>Add up to three in Settings → Widget content: your website, socials or a donation page.</span></Empty>
+    return <Empty title={tr('Add a QR code')}><span>{tr('Add up to three in Settings → Widget content: your website, socials or a donation page.')}</span></Empty>
   }
   return (
     <ul className="qr-list">
       {items.map((q, i) => (
         <li key={i}>
           <QrCode text={q.url} label={`QR code: ${q.label || q.url}`} />
-          <strong>{q.label || 'Scan me'}</strong>
+          <strong>{q.label || tr('Scan me')}</strong>
           <span className="qr-url">{q.url.replace(/^https?:\/\//, '').replace(/\/$/, '')}</span>
         </li>
       ))}
     </ul>
   )
+}
+
+function LoadingViewer() {
+  const tr = useT()
+  return <p className="robot-msg">{tr('Loading the 3D viewer…')}</p>
 }

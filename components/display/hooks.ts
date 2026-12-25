@@ -3,11 +3,13 @@
 // phone remote, the video widget's state and the queue chime.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { NexusEvent } from '@/lib/nexus'
-import { ordinal, resultFor } from '@/lib/derive'
+import { resultFor } from '@/lib/derive'
 import { pagesOf, type PitPrefs } from '@/lib/settings'
 import { playChime } from '@/lib/chime'
-import { REMOTE_CHANGED, VIDEO_STATE, loadRoom, relayBase, syncDisplay, type RemoteCommand, type RemoteState, type VideoState } from '@/lib/remote'
+import { REMOTE_CHANGED, VIDEO_STATE, loadRoom, relayBase, screenId, syncDisplay, type RemoteCommand, type RemoteState, type VideoState } from '@/lib/remote'
 import type { EventSnapshot } from '@/lib/types'
+import { matchName, ordinalIn, translate, type Vars } from '@/lib/i18n'
+import type { Language } from '@/lib/settings'
 
 export function useNow(ms: number) {
   const [now, setNow] = useState(() => Date.now())
@@ -31,7 +33,7 @@ export function useMedia(query: string) {
 }
 
 /** Short spoken updates for screen-reader users: queue calls, new results and rank changes. */
-export function useAnnouncements(snapshot: EventSnapshot, team: number | null, queueKind: string | null, queueLabel: string | null, hasData: boolean) {
+export function useAnnouncements(snapshot: EventSnapshot, team: number | null, queueKind: string | null, queueLabel: string | null, hasData: boolean, lang: Language = 'en') {
   const [message, setMessage] = useState('')
   const prev = useRef<{ kind: string | null; result: string | null; rank: number | null } | null>(null)
   const lastResult = useMemo(() => {
@@ -50,15 +52,18 @@ export function useAnnouncements(snapshot: EventSnapshot, team: number | null, q
     const parts: string[] = []
     if (cur.result && cur.result !== before.result && lastResult?.red && lastResult.blue) {
       const res = resultFor(lastResult, team)
-      parts.push(`${lastResult.longLabel} final: red ${lastResult.red.total}, blue ${lastResult.blue.total}.${res ? ` ${res === 'win' ? 'You won.' : res === 'loss' ? 'You lost.' : 'Tie.'}` : ''}`)
+      const t = (x: string, v?: Vars) => translate(lang, x, v)
+      parts.push(t('{match} final: red {red}, blue {blue}.', { match: matchName(lang, lastResult.longLabel), red: lastResult.red.total, blue: lastResult.blue.total })
+        + (res ? ` ${res === 'win' ? t('You won.') : res === 'loss' ? t('You lost.') : t('Tie.')}` : ''))
     }
-    if (cur.rank != null && before.rank != null && cur.rank !== before.rank) parts.push(`You are now ranked ${ordinal(cur.rank)}.`)
+    if (cur.rank != null && before.rank != null && cur.rank !== before.rank) parts.push(translate(lang, 'You are now ranked {n}.', { n: ordinalIn(lang, cur.rank) }))
     if (cur.kind !== before.kind && queueLabel) {
-      if (cur.kind === 'now') parts.push(`Time to queue for ${queueLabel}.`)
-      if (cur.kind === 'on-field') parts.push(`${queueLabel} is on the field.`)
+      const label = matchName(lang, queueLabel)
+      if (cur.kind === 'now') parts.push(translate(lang, 'Time to queue for {match}.', { match: label }))
+      if (cur.kind === 'on-field') parts.push(translate(lang, '{match} is on the field.', { match: label }))
     }
     if (parts.length) setMessage(parts.join(' '))
-  }, [hasData, team, queueKind, queueLabel, lastResult, rank])
+  }, [hasData, team, queueKind, queueLabel, lastResult, rank, lang])
   return message
 }
 
@@ -193,6 +198,7 @@ export function usePages(prefs: PitPrefs, queueKind: string | null, settingsOpen
 export function useRemote(proxy: string, state: RemoteState, onCommand: (c: RemoteCommand) => void) {
   const [room, setRoom] = useState<string | null>(null)
   const [status, setStatus] = useState<'off' | 'ok' | 'error'>('off')
+  const [screens, setScreens] = useState(0)
   const stateRef = useRef(state)
   stateRef.current = state
   const cmdRef = useRef(onCommand)
@@ -220,18 +226,22 @@ export function useRemote(proxy: string, state: RemoteState, onCommand: (c: Remo
     let timer: ReturnType<typeof setTimeout>
     const tick = async () => {
       let fast = false
+      let linked = false
       try {
-        const r = await syncDisplay(base, room, after, stateRef.current)
+        const r = await syncDisplay(base, room, after, stateRef.current, screenId())
         if (stopped) return
         // The first sync only learns where the queue is, so old commands aren't replayed.
         if (after != null) for (const c of r.cmds) cmdRef.current(c)
         after = r.seq
+        // Fast while a phone is in use, or while other screens are linked (so a sent layout arrives quickly).
         fast = r.now - r.phoneAt < 120_000
+        linked = (r.screens ?? 1) > 1
+        setScreens(r.screens ?? 1)
         setStatus('ok')
       } catch {
         if (!stopped) setStatus('error')
       }
-      if (!stopped) timer = setTimeout(tick, fast ? 2000 : 12_000)
+      if (!stopped) timer = setTimeout(tick, fast ? 2000 : linked ? 5000 : 12_000)
     }
     void tick()
     return () => {
@@ -240,7 +250,7 @@ export function useRemote(proxy: string, state: RemoteState, onCommand: (c: Remo
     }
   }, [room, base])
 
-  return { room, status }
+  return { room, status, screens, base }
 }
 
 /** What the Video widget reports, for the phone remote. */
@@ -255,6 +265,15 @@ export function useVideoState() {
 }
 
 /** Plays a chime when it becomes time to queue. */
+/** Chimes when `key` becomes a new non-null value (a new pit appointment coming up). */
+export function useChimeOnChange(enabled: boolean, key: string | null) {
+  const prev = useRef(key)
+  useEffect(() => {
+    if (enabled && key != null && key !== prev.current) void playChime()
+    prev.current = key
+  }, [enabled, key])
+}
+
 export function useQueueChime(enabled: boolean, kind: string | null) {
   const prev = useRef(kind)
   useEffect(() => {

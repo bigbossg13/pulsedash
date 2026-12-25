@@ -15,7 +15,7 @@ What it does:
 - Adds the API key on the server. The key never reaches the browser.
 - Caches each response for 15 seconds, so a whole event full of pit screens costs one upstream request per endpoint every 15 s.
 - Only answers sites listed in `ALLOWED_ORIGINS`.
-- Relays the **phone remote** (`/remote/<code>`): a phone posts a few fixed display commands and the display collects them. Rooms hold nothing but those commands (kept for a minute) and the display's status, in memory, and are rate limited. On Cloudflare each room is a Durable Object; with Node they live in memory.
+- Relays the **phone remote** (`/remote/<code>`): a phone posts a few fixed display commands and the display collects them. Several displays can share a room (linked screens): each gets every command, one can send its layout (a share-link string) to the others, and each display's sync allowance is counted separately. Rooms hold nothing but those commands (kept for a minute) and each display's status (up to 8 displays, dropped after two minutes without a sync), in memory, and are rate limited. On Cloudflare each room is a Durable Object; with Node they live in memory.
 
 ## Do I need it?
 

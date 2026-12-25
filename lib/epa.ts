@@ -117,3 +117,56 @@ export function teamEpa(epa: EpaData | null | undefined, team: number): number |
   const t = epa?.teams[team]
   return t ? t.event ?? t.season : null
 }
+
+/** One of a team's events this season, with its EPA, OPR and average score there. */
+export interface SeasonEvent {
+  code: string
+  name: string
+  start: string | null
+  epa: number | null
+  npOpr: number | null
+  avg: number | null
+}
+
+export function seasonTrendQuery(season: number): string {
+  const s = Number(season)
+  const statsType = `TeamEventStats${s}${TRAD_SEASONS.has(s) ? 'Trad' : ''}`
+  return `query PulseDashTrend($number: Int!, $season: Int!) {
+  teamByNumber(number: $number) {
+    events(season: $season) {
+      event { code name start }
+      stats { ... on ${statsType} { epa opr { totalPointsNp } avg { totalPointsNp } } }
+    }
+  }
+}`
+}
+
+/** Events the team has stats for, oldest first. Events with no matches played yet are left out. */
+export function normalizeTrend(raw: Raw): SeasonEvent[] {
+  const events: SeasonEvent[] = []
+  for (const e of raw?.teamByNumber?.events ?? []) {
+    const st = e?.stats
+    if (!st || typeof e?.event?.code !== 'string') continue
+    events.push({
+      code: e.event.code,
+      name: typeof e.event.name === 'string' ? e.event.name : e.event.code,
+      start: typeof e.event.start === 'string' ? e.event.start : null,
+      epa: num(st.epa),
+      npOpr: num(st.opr?.totalPointsNp),
+      avg: num(st.avg?.totalPointsNp),
+    })
+  }
+  return events.sort((a, b) => (a.start ?? '').localeCompare(b.start ?? '') || a.code.localeCompare(b.code))
+}
+
+export async function fetchSeasonTrend(team: number, season: number, signal?: AbortSignal): Promise<SeasonEvent[]> {
+  const json = await fetchJson<{ data?: Raw; errors?: { message: string }[] }>(EPA_URL, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ operationName: 'PulseDashTrend', query: seasonTrendQuery(season), variables: { number: team, season } }),
+    signal,
+    timeoutMs: 20_000,
+  })
+  if (json.errors?.length) throw new Error(`EPA: ${json.errors[0].message}`)
+  return normalizeTrend(json.data)
+}

@@ -5,13 +5,14 @@
   "description": "Live, customizable pit display for FTC teams, powered by FTCScout and the FTC Events API.",
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
-    "build:gh": "NEXT_PUBLIC_BASE_PATH=/pulsedash next build",
+    "build": "next build && node scripts/build-sw.mjs",
+    "build:gh": "NEXT_PUBLIC_BASE_PATH=/pulsedash next build && NEXT_PUBLIC_BASE_PATH=/pulsedash node scripts/build-sw.mjs",
     "start": "npx --yes serve out",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test lib/*.test.ts proxy/*.test.mjs",
-    "proxy": "node proxy/server.mjs"
+    "proxy": "node proxy/server.mjs",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "next": "14.2.35",
@@ -21,10 +22,12 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@playwright/test": "1.63.0",
     "@types/node": "^20",
     "@types/react": "^18",
     "@types/react-dom": "^18",
     "@types/three": "^0.187.0",
+    "axe-core": "4.14.1",
     "eslint": "^8",
     "eslint-config-next": "14.2.35",
     "tsx": "^4.23.15",

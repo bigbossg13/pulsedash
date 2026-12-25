@@ -9,6 +9,7 @@ import { isHttpsUrl } from '@/lib/url'
 import type { TabProps } from './types'
 import { RobotFields } from './RobotFields'
 import { MediaUploads, PhotoFields, VideoFields } from './MediaFields'
+import { BatteryFields, PitScheduleFields, SpecFields } from './PitFields'
 
 function StreamField({ prefs, set }: { prefs: PitPrefs; set: TabProps['set'] }) {
   const id = useId()
@@ -140,6 +141,9 @@ export function ContentTab({ prefs, set, team, onChange }: TabProps) {
       <div className="sections">
         {section('message', <MessageField prefs={prefs} set={set} />)}
         {section('checklist', <ChecklistField prefs={prefs} set={set} />)}
+        {section('pit-schedule', <PitScheduleFields prefs={prefs} set={set} />)}
+        {section('batteries', <BatteryFields prefs={prefs} set={set} />)}
+        {section('specs', <SpecFields prefs={prefs} set={set} />)}
         {section('video', <VideoFields prefs={prefs} set={set} />)}
         {section('slides', <PhotoFields prefs={prefs} set={set} team={team} />)}
         {section('sponsors', <><MediaUploads team={team} kind="sponsor" /><p className="hint">When there are more logos than fit, the wall turns a page every {prefs.slideSeconds} seconds (the same time as photos).</p></>)}

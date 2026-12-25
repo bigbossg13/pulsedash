@@ -104,8 +104,38 @@ jobs:
         with:
           path: out
 
+  # Browser tests: every widget, settings tab and the phone remote, with axe
+  # accessibility checks, against the demo event and a local relay (no keys
+  # or outside services needed). A failure here stops the deploy.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Build for the tests
+        env:
+          NEXT_PUBLIC_FTC_EVENTS_PROXY: http://localhost:8787
+        run: npm run build:gh
+      - run: npm run e2e
+
+      - name: Upload failure details
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results
+          path: test-results
+          retention-days: 7
+
   deploy:
-    needs: build
+    needs: [build, e2e]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     environment:

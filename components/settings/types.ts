@@ -14,6 +14,10 @@ export interface SettingsProps {
   ftcEvents: SourceStatus
   onSwitchTeam: (team: number | null) => void
   changeEventHref: string
+  /** Screens linked through the phone-remote code, this one included (0 when the remote is off). */
+  linkedScreens: number
+  /** Sends this screen's layout and settings to the other linked screens. */
+  onSendLayout: () => Promise<void>
 }
 
 export type TabProps = SettingsProps & { set: <K extends keyof PitPrefs>(key: K, value: PitPrefs[K]) => void }

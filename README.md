@@ -35,6 +35,11 @@ Each one is a widget you can move, add or remove:
 | Video | Your own YouTube videos or a playlist, looping: hype reel, robot reveal, music. Starts muted; turns itself down when it's time to queue. |
 | Photos | A slideshow of team photos with captions (uploaded and kept on the device, or https links that travel with share links) |
 | Our sponsors | A wall of sponsor logos with names, turning pages when they don't all fit |
+| Pit schedule | Judging, inspection, practice field and other times you enter, with countdowns, plus a banner (and the chime) a few minutes before each |
+| Batteries | Each battery charged, charging, in the robot, cooling down or needing a check, how long it's been that way, which one to use next and when one on the charger is probably full. Change them on the display or from the phone remote. |
+| Partners and opponents | For your next match: each team's rank, rating, auto and teleop OPR, record, recent scores, and whether it's strong at auto or teleop |
+| Our trend | Your alliance score match by match at this event, and your EPA at each event this season |
+| Robot specs | Drivetrain, mechanisms, autos: a tidy card for judges and visitors |
 
 The header shows the next match on the field, how far the event is
 running behind, and the time at the event (each can be turned off).
@@ -64,10 +69,12 @@ device:
 
 - Layout: presets (pit overview, match focus, scouting, visitors, whole event) or arrange up to four columns of widgets (drag them, or use the arrow buttons). Make any column wide or extra wide.
 - Widget sizes: make each widget compact, normal or tall, change its text size, or rename its heading.
-- **Widget content**: everything a widget shows in one place (welcome message, checklist, video, photos, sponsors, robot, livestream, QR codes), each saying whether it's on the display with a one-click Add. YouTube links or a playlist for the Video widget, photo and sponsor logo uploads (scaled down and kept on the device), and how long each photo shows. An optional chime when it's time to queue is under Timing & data.
+- **Widget content**: everything a widget shows in one place (welcome message, checklist, pit schedule, batteries, robot specs, video, photos, sponsors, robot, livestream, QR codes), each saying whether it's on the display with a one-click Add. YouTube links or a playlist for the Video widget, photo and sponsor logo uploads (scaled down and kept on the device), and how long each photo shows. An optional chime when it's time to queue is under Timing & data.
 - Header and footer: hide the clock or the field status; show the whole footer, page controls only, or nothing (data sources still appear if one has a problem).
 - Pages: up to four pages that rotate on a timer (great for TVs). The display jumps to your Next match page and holds it while it's time to queue or you're on the field.
-- **Phone remote**: scan a QR code on the display to change pages, pause rotation, switch theme or text size, refresh, or put a short message on the screen ("Back in 5 minutes") from your phone. With a Video widget on screen, the phone also gets play/pause, next video, sound on/off and volume. Needs the proxy.
+- **Phone remote**: scan a QR code on the display to change pages, pause rotation, switch theme or text size, refresh, or put a short message on the screen ("Back in 5 minutes") from your phone. With a Video widget on screen, the phone also gets play/pause, next video, sound on/off and volume, and with a Batteries widget, a button row for each battery. Needs the proxy.
+- **Linked screens**: give a second TV the first one's pairing code (Settings → Phone remote → "Use another screen's code"). One phone then controls every linked screen, and any of them can send its layout and content to the others. Each keeps its own Nexus key and uploaded files.
+- **Language**: English or Spanish for the display and the phone remote (Settings → Readability). The phone follows the display it's paired with. The settings themselves are still in English.
 - Team color, logo, name, welcome message, pre-match checklist and teams to highlight.
 - Queue rules (minutes before the match and/or matches ahead), delay adjustment, refresh rate, OPR type.
 - **Share & backup**: a link that opens the same display and settings on another screen, or a settings file.
@@ -82,13 +89,23 @@ device:
 - Reduced motion (device setting or toggle) swaps scrolling for page flips; every moving list can be paused.
 - Keyboard and screen-reader friendly: skip link, headings per widget, labelled tables, a polite live region for queue calls, new results and rank changes.
 - Keeps the screen awake and hides an idle mouse pointer (both optional).
+- The display's language is set on the page, so screen readers pronounce Spanish as Spanish.
+- A column whose widgets don't fit becomes a labelled, scrollable stop for keyboard users.
 - Videos start muted and duck while it's time to queue; photos need a caption or get a numbered description; sponsor names under each logo are what screen readers read.
+
+## Offline
+
+Pit Wi-Fi drops. Once a display has opened the site, it keeps a copy of the
+app (a service worker made at build time by `scripts/build-sw.mjs`) and the
+last event data it loaded, so a reload with no connection still shows the
+dashboard, with a banner saying how old the data is. It picks up new data, and
+new versions of the site, as soon as the connection is back.
 
 ## Hosting on GitHub Pages
 
 The site is a static export; `.github/workflows/deploy.yml` type-checks,
-lints, tests, builds and publishes it on every push to `main` (pull requests
-only build and test). One-time setup: **Settings → Pages → Build and
+lints, runs the unit and browser tests, builds and publishes it on every push
+to `main` (pull requests only build and test). One-time setup: **Settings → Pages → Build and
 deployment → Source: GitHub Actions**. The build reads the site's path from
 the Pages settings, so a renamed repo or a custom domain needs no code change.
 
@@ -108,6 +125,16 @@ npm run lint
 npm run build:gh     # the static site as Pages serves it, in out/
 ```
 
+Browser tests (Playwright + axe) cover every widget in each theme, every
+settings tab, the phone remote and linked screens through a local relay,
+offline reloads and Spanish. They use the demo event, so they need no keys:
+
+```bash
+NEXT_PUBLIC_FTC_EVENTS_PROXY=http://localhost:8787 npm run build:gh
+npx playwright install chromium   # once
+npm run e2e                       # starts the static server and the relay itself
+```
+
 To use the FTC Events API locally, run the proxy and point the display at it:
 
 ```bash
@@ -123,12 +150,16 @@ components/
   DisplayClient.tsx     the display: header, widget pages, footer
   display/              its hooks (rotation, remote, wake lock…) and status pieces
   widgets/              the widgets: registry + wrapper, then by area
-                        (match, event, team, media) and AutoScroll
+                        (match, event, team, media, pit, scouting) and AutoScroll
   settings/             the settings dialog: one file per tab, shared fields
   SetupClient.tsx       pick a season, event and team
   RemoteClient.tsx      the phone remote
 lib/                    data and logic: FTCScout, FTC Events, Nexus and EPA
                         clients, merging, timing, settings, on-device storage
-                        (idb, cad, media), image scaling, link checks
+                        (idb, cad, media, batteries), pit schedule, scouting
+                        numbers, translations (i18n, i18n-es), image scaling,
+                        link checks
 proxy/                  FTC Events proxy + phone-remote relay (Cloudflare Worker or Node)
+e2e/                    browser tests and the static server they use
+scripts/build-sw.mjs    makes out/sw.js, the offline copy of the app
 ```
