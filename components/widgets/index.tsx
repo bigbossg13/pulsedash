@@ -3,7 +3,7 @@
 // wrapper every widget renders in (heading, size, text size, auto-scroll).
 // Each widget reads the shared DisplayCtx and renders a self-contained
 // section with its own heading, so screen-reader users can jump between them.
-import { useId, useState, type CSSProperties } from 'react'
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { WidgetId } from '@/lib/settings'
 import { allianceOf } from '@/lib/derive'
 import { NeedsTeam, type DisplayCtx } from '../ui'
@@ -89,10 +89,62 @@ export function Widget({ id, ctx }: { id: WidgetId; ctx: DisplayCtx }) {
       </div>
       <AutoScroll enabled={autoScroll && ctx.prefs.autoScroll && !paused} reduced={ctx.reducedMotion} focusable={!!meta.scrolls} labelledBy={headingId}
         anchor={id === 'our-schedule' ? ctx.queue?.match?.key ?? null : null}>
-        {meta.needsTeam && ctx.team == null ? <NeedsTeam /> : <WidgetContent id={id} ctx={ctx} />}
+        {meta.needsTeam && ctx.team == null ? <NeedsTeam />
+          : meta.scrolls || meta.fills ? <WidgetContent id={id} ctx={ctx} />
+          : <FitToSpace><WidgetContent id={id} ctx={ctx} /></FitToSpace>}
       </AutoScroll>
     </section>
   )
+}
+
+/**
+ * A card with far more room than it needs (say Next match alone in a column on
+ * a big TV) scales its content up to use it, up to 1.6×, instead of leaving
+ * the bottom half of the card empty. Big screens only; phones stack and scroll.
+ */
+function FitToSpace({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = ref.current
+    const box = el?.parentElement
+    if (!el || !box) return
+    let frame = 0
+    let last = ''
+    const fit = (force: boolean) => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        const w = box.clientWidth
+        const h = box.clientHeight
+        const key = `${Math.round(w / 2)}x${Math.round(h / 2)}`
+        if (!force && key === last) return
+        last = key
+        el.style.zoom = ''
+        if (!window.matchMedia('(min-width: 961px)').matches) return
+        const natural = el.getBoundingClientRect().height
+        if (natural <= 0 || h < natural * 1.25) return
+        const fits = (z: number) => {
+          el.style.zoom = String(z)
+          return el.getBoundingClientRect().height <= h - 8 && el.scrollWidth <= el.clientWidth + 1
+        }
+        let lo = 1
+        let hi = Math.min(1.6, h / natural)
+        for (let i = 0; i < 6; i++) {
+          const mid = (lo + hi) / 2
+          if (fits(mid)) lo = mid
+          else hi = mid
+        }
+        el.style.zoom = lo >= 1.05 ? String(Math.floor(lo * 100) / 100) : ''
+      })
+    }
+    fit(true)
+    const ro = new ResizeObserver(() => fit(false))
+    ro.observe(box)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const mo = new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(() => fit(true), 200) })
+    mo.observe(el, { childList: true, subtree: true, characterData: true })
+    return () => { cancelAnimationFrame(frame); clearTimeout(timer); ro.disconnect(); mo.disconnect() }
+  }, [])
+  return <div ref={ref} className="fit">{children}</div>
 }
 
 function WidgetContent({ id, ctx }: { id: WidgetId; ctx: DisplayCtx }) {

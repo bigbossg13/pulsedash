@@ -41,12 +41,14 @@ export function teamThemeVars(primary: string, secondary: string | null, dark: b
   const accent = withContrast(accentSource, '#ffffff', 4.5)
   const accentInk = dark ? withContrast(accentSource, base.panel, 4.5) : withContrast(accent, '#ffffff', 5.5)
   const accentSoft = mix(accentSource, base.panel, dark ? 0.22 : 0.14)
-  const brandInk = readableInk(primary)
+  // In dark mode the header sits a step darker, so a bright team color doesn't glare.
+  const brand = dark ? mix(primary, base.ground, 0.88) : primary
+  const brandInk = readableInk(brand)
   return {
-    '--brand': primary,
+    '--brand': brand,
     '--brand-ink': brandInk,
-    '--brand-muted': withContrast(mix(brandInk, primary, 0.75), primary, 4.5),
-    '--brand-chip': mix(brandInk === '#000000' ? '#ffffff' : '#000000', primary, 0.35),
+    '--brand-muted': withContrast(mix(brandInk, brand, 0.75), brand, 4.5),
+    '--brand-chip': mix(brandInk === '#000000' ? '#ffffff' : '#000000', brand, 0.35),
     '--accent': accent,
     '--accent-ink': accentInk,
     '--accent-soft': accentSoft,

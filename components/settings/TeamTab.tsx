@@ -82,8 +82,11 @@ export function TeamTab({ prefs, set, team, onSwitchTeam, changeEventHref, demo 
             <button key={c} type="button" className="swatch" style={{ background: c }} aria-pressed={accent === c}
               aria-label={c === BRAND_ORANGE ? 'PulseDash orange' : `Color ${c}`} onClick={() => set('accent', c === BRAND_ORANGE ? '' : c)} />
           ))}
-          <label htmlFor={ids.color} className="sr-only">Pick a team color</label>
-          <input id={ids.color} type="color" value={accent} onChange={e => set('accent', e.target.value)} />
+          <label className="swatch custom" data-on={!TEAM_COLORS.includes(accent)} style={TEAM_COLORS.includes(accent) ? undefined : { background: accent }}
+            title="Any other color">
+            <span className="sr-only">Pick any other team color</span>
+            <input id={ids.color} type="color" value={accent} onChange={e => set('accent', e.target.value)} />
+          </label>
         </div>
         <HexField value={accent} onCommit={hex => set('accent', hex === BRAND_ORANGE ? '' : hex)} />
         <Toggle label="Color the whole display with team colors" checked={prefs.teamTheme} onChange={v => set('teamTheme', v)}

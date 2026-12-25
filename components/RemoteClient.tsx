@@ -92,8 +92,10 @@ function PairForm({ onPair }: { onPair: (room: string) => void }) {
       <p>{tr('On the display, open Settings → Phone remote and scan the QR code with your camera, or type its pairing code here.')}</p>
       <div className="field">
         <label htmlFor={id}>{tr('Pairing code')}</label>
-        <input id={id} type="text" autoComplete="off" autoCapitalize="none" spellCheck={false} value={code}
-          onChange={e => setCode(e.target.value)} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-e` : undefined} />
+        <input id={id} type="text" className="pair-code" autoComplete="off" autoCapitalize="none" spellCheck={false} value={code}
+          placeholder={tr('e.g. abcd-efgh')} aria-describedby={error ? `${id}-e ${id}-h` : `${id}-h`}
+          onChange={e => setCode(e.target.value)} aria-invalid={error ? true : undefined} />
+        <p className="hint" id={`${id}-h`}>{tr('Letters and numbers, shown under the QR code on the display.')}</p>
       </div>
       {error ? <p className="notice error" id={`${id}-e`} role="alert">{error}</p> : null}
       <button type="submit" className="btn primary big">{tr('Pair')}</button>

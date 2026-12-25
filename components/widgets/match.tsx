@@ -153,7 +153,7 @@ export function TeamStatus({ ctx }: { ctx: DisplayCtx }) {
             <span className="v">{fmt(ctx.snapshot.epa.teams[team].event ?? ctx.snapshot.epa.teams[team].season)}</span>
             <span className="r">
               {ctx.snapshot.epa.teams[team].event != null ? t('At this event') : t('Season')}
-              {ctx.snapshot.epa.teams[team].worldRank ? ` · ${t('season #{n} in the world', { n: ctx.snapshot.epa.teams[team].worldRank! })}` : ''}
+              {ctx.snapshot.epa.teams[team].worldRank ? ` · ${t('#{n} worldwide', { n: ctx.snapshot.epa.teams[team].worldRank! })}` : ''}
             </span>
           </div>
         ) : null}
