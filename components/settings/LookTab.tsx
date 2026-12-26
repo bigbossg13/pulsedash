@@ -63,6 +63,13 @@ export function LookTab({ prefs, set, onChange, team }: TabProps) {
         <Toggle label="Keep the screen awake" checked={prefs.keepAwake} onChange={v => set('keepAwake', v)}
           hint="Stops laptops and tablets from sleeping while the display is open (supported browsers only)." />
         <Toggle label="Hide the mouse pointer when idle" checked={prefs.hideCursor} onChange={v => set('hideCursor', v)} />
+        <Radio legend="Screen on its side" name="rotate" value={prefs.rotate} onChange={v => set('rotate', v)}
+          options={[
+            { value: 'none', label: 'Not rotated' },
+            { value: 'cw', label: 'Rotate clockwise' },
+            { value: 'ccw', label: 'Rotate counter-clockwise' },
+          ]}
+          hint="A screen that is taller than it is wide gets a vertical layout by itself. If you turned the TV on its side but the device feeding it (a streaming stick, some laptops) can’t rotate its picture, pick the way you turned it and the dashboard turns itself. Settings open the normal way up." />
       </fieldset>
     </>
   )
