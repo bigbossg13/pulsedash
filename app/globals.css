@@ -149,7 +149,9 @@
 html { font-size: calc(16px * var(--scale)); -webkit-text-size-adjust: 100%; }
 /* The display scales with the screen so it reads from across the pit. */
 /* About 19px at 1080p and 30px at 4K, so secondary text reads from across the pit. */
-html[data-page="display"] { font-size: calc(clamp(16px, 0.75vw + 4.6px, 30px) * var(--scale)); }
+html[data-page="display"] { --vw: 1vw; font-size: calc(clamp(16px, 0.75 * var(--vw) + 4.6px, 30px) * var(--scale)); }
+/* Turned on its side: sizes follow the dashboard's own width, which is the window's height. */
+html[data-page="display"][data-rotated] { --vw: 1vh; }
 body {
   margin: 0;
   min-height: 100vh;
@@ -437,7 +439,7 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-d
 
 /* Next match */
 .nm-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
-.nm-title { font: 700 clamp(1.5rem, 2.2vw, 2.5rem)/1.05 var(--display); letter-spacing: -0.03em; }
+.nm-title { font: 700 clamp(1.5rem, calc(2.2 * var(--vw, 1vw)), 2.5rem)/1.05 var(--display); letter-spacing: -0.03em; }
 .nm-sub { color: var(--muted); margin-top: 0.25rem; }
 .queue {
   display: flex; align-items: center; gap: 0.75rem; margin: 0.625rem 0;
@@ -446,7 +448,7 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-d
 }
 .queue .q-icon { flex-shrink: 0; width: 2rem; height: 2rem; }
 .queue .q-text { display: flex; flex-direction: column; min-width: 0; }
-.queue .q-main { font: 700 clamp(1.3rem, 1.8vw, 2rem)/1.1 var(--display); letter-spacing: -0.02em; }
+.queue .q-main { font: 700 clamp(1.3rem, calc(1.8 * var(--vw, 1vw)), 2rem)/1.1 var(--display); letter-spacing: -0.02em; }
 .queue .q-sub { font-size: 0.9375rem; color: var(--muted); }
 .queue.now, .queue.on-field { background: var(--team); color: var(--team-ink); border-color: var(--team); }
 .queue.now .q-sub, .queue.on-field .q-sub { color: inherit; opacity: 0.9; }
@@ -460,7 +462,7 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-d
 
 /* Stats */
 .big-rank { display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; }
-.big-rank .r { font: 700 clamp(2.25rem, 3.2vw, 3.75rem)/1 var(--display); letter-spacing: -0.04em; }
+.big-rank .r { font: 700 clamp(2.25rem, calc(3.2 * var(--vw, 1vw)), 3.75rem)/1 var(--display); letter-spacing: -0.04em; }
 .big-rank .of { color: var(--muted); font-size: 1.0625rem; }
 .stat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; margin-top: 0.75rem; }
 .stat { display: flex; flex-direction: column; gap: 0.125rem; padding: 0.5rem 0.75rem; border: 1px solid var(--line); border-radius: 0.875rem; min-width: 0; }
@@ -524,7 +526,7 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-d
 .versus .side > .alliance-tag { align-self: flex-start; }
 .versus .side.red { background: var(--red-soft); border: 2px solid var(--red); }
 .versus .side.blue { background: var(--blue-soft); border: 2px solid var(--blue); text-align: right; }
-.versus .score { font: 700 clamp(1.5rem, 2vw, 2.25rem)/1 var(--display); }
+.versus .score { font: 700 clamp(1.5rem, calc(2 * var(--vw, 1vw)), 2.25rem)/1 var(--display); }
 .versus .vs { font-weight: 700; color: var(--muted); }
 .winbar { display: flex; height: 0.75rem; margin: 0.5rem 0 0.25rem; border-radius: 999px; overflow: hidden; border: 1px solid var(--line-strong); }
 .winbar .red { background: var(--red); }
@@ -549,7 +551,7 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-d
 /* Message */
 .message-card { display: flex; flex-direction: column; gap: 1rem; justify-content: center; height: 100%; }
 .message-card img { max-height: 8rem; width: auto; align-self: flex-start; object-fit: contain; }
-.message-card p { margin: 0; font: 700 clamp(1.5rem, 2.4vw, 2.75rem)/1.2 var(--display); letter-spacing: -0.02em; white-space: pre-wrap; }
+.message-card p { margin: 0; font: 700 clamp(1.5rem, calc(2.4 * var(--vw, 1vw)), 2.75rem)/1.2 var(--display); letter-spacing: -0.02em; white-space: pre-wrap; }
 
 /* Announcements */
 .post-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.375rem; }
@@ -588,7 +590,7 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-d
 /* QR codes */
 .qr-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 1.25rem; justify-content: center; align-items: flex-start; height: 100%; align-content: center; }
 .qr-list li { display: flex; flex-direction: column; align-items: center; gap: 0.375rem; text-align: center; max-width: 12rem; }
-.qr-svg { width: clamp(7rem, 12vw, 12rem); height: auto; border-radius: 0.5rem; }
+.qr-svg { width: clamp(7rem, calc(12 * var(--vw, 1vw)), 12rem); height: auto; border-radius: 0.5rem; }
 .qr-list strong { font: 700 1.0625rem var(--display); }
 .qr-url { font-size: 0.8125rem; color: var(--muted); overflow-wrap: anywhere; }
 
@@ -767,7 +769,7 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-d
 }
 
 /* Phone remote message on the display */
-.remote-msg { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 0.75rem; padding: 0.875rem 1.25rem; border-radius: 1rem; background: var(--team); color: var(--team-ink); font: 700 clamp(1.25rem, 2.4vw, 2.25rem)/1.2 var(--display); }
+.remote-msg { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 0.75rem; padding: 0.875rem 1.25rem; border-radius: 1rem; background: var(--team); color: var(--team-ink); font: 700 clamp(1.25rem, calc(2.4 * var(--vw, 1vw)), 2.25rem)/1.2 var(--display); }
 .remote-msg .btn { color: inherit; border-color: currentColor; }
 .remote-pair { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; margin: 0.75rem 0; }
 .remote-pair > div { flex: 1 1 14rem; min-width: 0; }
@@ -952,3 +954,16 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-d
 
 /* Phone remote: the pairing code reads like the one on the display. */
 .pair-code { font: 500 1.375rem var(--mono); letter-spacing: 0.08em; }
+
+/* ── Vertical mode ──────────────────────────────────────────────────────────
+   Columns stack into rows that share the height: 2 columns are top and
+   bottom, 3 are two on top and one full width, 4 are a 2×2 grid. */
+.display.portrait .d-columns { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; grid-auto-rows: minmax(0, 1fr); }
+.display.portrait .d-columns[data-cols="1"], .display.portrait .d-columns[data-cols="2"] { grid-template-columns: minmax(0, 1fr) !important; }
+.display.portrait .d-columns[data-cols="3"] > .d-col:last-child { grid-column: 1 / -1; }
+.display.portrait .d-team { min-width: 0; }
+
+/* A TV on its side whose input can't rotate: the dashboard turns itself. */
+.display.rot-cw, .display.rot-ccw { position: fixed; top: 0; left: 0; width: 100vh; height: 100vw; transform-origin: top left; }
+.display.rot-cw { transform: rotate(90deg) translateY(-100%); }
+.display.rot-ccw { transform: rotate(-90deg) translateX(-100%); }

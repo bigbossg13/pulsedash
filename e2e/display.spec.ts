@@ -84,3 +84,30 @@ test('Spanish translates the display and sets the page language', async ({ page 
   await expect(page.locator('[data-widget="batteries"]')).toContainText('Cargada')
   expect(await axe(page)).toEqual([])
 })
+
+test('a tall screen stacks the columns into rows', async ({ page }) => {
+  await page.setViewportSize({ width: 1080, height: 1920 })
+  await withPrefs(page, { columns: [['next-match'], ['team-status'], ['rankings']] })
+  await openDemo(page)
+  await expect(page.locator('.display')).toHaveClass(/portrait/)
+  const box = async (id: string) => (await page.locator(`[data-widget="${id}"]`).boundingBox())!
+  const [a, b, c] = [await box('next-match'), await box('team-status'), await box('rankings')]
+  expect(Math.abs(a.y - b.y)).toBeLessThan(2) // first two side by side
+  expect(c.y).toBeGreaterThan(a.y + a.height) // third below, full width
+  expect(c.width).toBeGreaterThan(a.width * 1.8)
+  expect(await axe(page), 'portrait').toEqual([])
+})
+
+test('a TV on its side can rotate the dashboard', async ({ page }) => {
+  await withPrefs(page, { rotate: 'cw', columns: [['next-match'], ['rankings']] })
+  await openDemo(page)
+  const display = page.locator('.display')
+  await expect(display).toHaveClass(/rot-cw/)
+  await expect(display).toHaveClass(/portrait/)
+  // Turned a quarter: the dashboard fills the window, its own width running down the screen.
+  const r = (await display.boundingBox())!
+  expect(Math.round(r.width)).toBe(1600)
+  expect(Math.round(r.height)).toBe(900)
+  expect(await page.evaluate(() => getComputedStyle(document.querySelector('.display')!).width)).toBe('900px')
+  expect(await axe(page), 'rotated').toEqual([])
+})

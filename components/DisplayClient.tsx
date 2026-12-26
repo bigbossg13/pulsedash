@@ -113,6 +113,12 @@ function Display({ season, code, team, demo }: { season: number; code: string; t
     document.documentElement.lang = prefs.language
     return () => { document.documentElement.lang = 'en' }
   }, [prefs.language])
+  useEffect(() => {
+    const root = document.documentElement
+    if (prefs.rotate !== 'none') root.setAttribute('data-rotated', '')
+    else root.removeAttribute('data-rotated')
+    return () => root.removeAttribute('data-rotated')
+  }, [prefs.rotate])
   const systemReduced = useMedia('(prefers-reduced-motion: reduce)')
   const reducedMotion = systemReduced || prefs.motion === 'reduce'
 
@@ -142,6 +148,7 @@ function Display({ season, code, team, demo }: { season: number; code: string; t
   const place = [snapshot.event?.venue, snapshot.event?.city, snapshot.event?.state].filter(Boolean).join(', ')
   const field = fieldStatus(snapshot, timing, now, timeZone, prefs, t)
   const nx = snapshot.nexus?.nowQueuing ? nexusField(snapshot.nexus, t) : null
+  const portrait = usePortrait(prefs.rotate !== 'none')
   const gridFor = (widths: number[]) => widths.map(w => `minmax(0, ${w}fr)`).join(' ')
   const pager = usePages(prefs, queue?.kind ?? null, settingsOpen)
 
@@ -218,7 +225,7 @@ function Display({ season, code, team, demo }: { season: number; code: string; t
 
   return (
     <LanguageContext.Provider value={prefs.language}>
-    <div className={`display ${cursorHidden ? 'cursor-hidden' : ''}`}>
+    <div className={`display ${cursorHidden ? 'cursor-hidden' : ''} ${portrait ? 'portrait' : ''} ${prefs.rotate !== 'none' ? `rot-${prefs.rotate}` : ''}`}>
       <a className="skip-link" href="#dashboard">{t('Skip to the dashboard')}</a>
       <header className="d-header">
         <Link className="d-brand" href={changeEventHref} aria-label={t('PulseDash: change event or team')}>
@@ -279,7 +286,7 @@ function Display({ season, code, team, demo }: { season: number; code: string; t
         ) : (
           pager.pages.map((page, p) => (
             // Every page stays mounted so streams and 3D views don't restart on each turn.
-            <div className="d-columns" key={p} hidden={p !== pager.page} style={{ gridTemplateColumns: gridFor(widthsOf(prefs, p)) } as CSSProperties}
+            <div className="d-columns" key={p} hidden={p !== pager.page} data-cols={page.length} style={{ gridTemplateColumns: gridFor(widthsOf(prefs, p)) } as CSSProperties}
               aria-label={pager.pages.length > 1 ? t('Page {n} of {total}', { n: p + 1, total: pager.pages.length }) : undefined} role={pager.pages.length > 1 ? 'group' : undefined}>
               {page.map((col, i) => (
                 <Column key={i} label={t('Column {n}', { n: i + 1 })}>
@@ -353,6 +360,22 @@ function Display({ season, code, team, demo }: { season: number; code: string; t
  * A column of widgets. When its widgets don't fit and it scrolls, it becomes a
  * labelled tab stop so keyboard users can scroll it too.
  */
+/**
+ * Vertical mode: a screen taller than it is wide (or a TV turned on its side,
+ * where the display rotates itself) stacks the columns into rows. Phones keep
+ * their own one-column scrolling layout.
+ */
+function usePortrait(rotated: boolean) {
+  const [tall, setTall] = useState(false)
+  useEffect(() => {
+    const check = () => setTall(window.innerHeight > window.innerWidth && window.innerWidth > 960)
+    check()
+    window.addEventListener('resize', check)
+    return () => window.removeEventListener('resize', check)
+  }, [])
+  return rotated || tall
+}
+
 function Column({ label, children }: { label: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   const [scrolls, setScrolls] = useState(false)

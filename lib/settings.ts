@@ -138,6 +138,8 @@ export interface PitPrefs {
   autoScroll: boolean
   keepAwake: boolean
   hideCursor: boolean
+  /** A TV mounted on its side whose input can't rotate: the display turns itself. */
+  rotate: 'none' | 'cw' | 'ccw'
   /** Judging, inspection and other pit appointments. */
   pitSchedule: PitItem[]
   /** Minutes before a pit appointment to show the reminder (and chime). */
@@ -238,6 +240,7 @@ export const DEFAULT_PREFS: PitPrefs = {
   autoScroll: true,
   keepAwake: true,
   hideCursor: true,
+  rotate: 'none',
   pitSchedule: [],
   pitRemind: 10,
   batteries: [],
@@ -393,6 +396,7 @@ export function sanitizePrefs(input: unknown, team: number | null = null): PitPr
     autoScroll: bool(p.autoScroll, d.autoScroll),
     keepAwake: bool(p.keepAwake, d.keepAwake),
     hideCursor: bool(p.hideCursor, d.hideCursor),
+    rotate: oneOf(p.rotate, ['none', 'cw', 'ccw'], d.rotate),
     pitSchedule: Array.isArray(p.pitSchedule) ? p.pitSchedule.map(sanitizePitItem).filter((i): i is PitItem => i != null).slice(0, MAX_PIT_ITEMS) : d.pitSchedule,
     pitRemind: clampInt(p.pitRemind, 0, 60, d.pitRemind),
     batteries: Array.isArray(p.batteries)
